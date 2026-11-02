@@ -1,4 +1,4 @@
-// macbar + macdock in ONE Quickshell process.
+22// macbar + macdock in ONE Quickshell process.
 //
 // Install (everything together in one config):
 //   ~/.config/quickshell/macbar/shell.qml       (this file)
@@ -397,6 +397,28 @@ ShellRoot {
         onLoadFailed: {
             sharedHub.setupCompleted = false;
             sharedHub.setupChecked = true;
+        }
+    }
+
+    FileView {
+        id: pendingWelcomeFile
+        path: Quickshell.env("HOME") + "/.local/share/macshell/pending_welcome"
+        printErrors: false
+        onLoaded: {
+            try {
+                var c = text().trim();
+                if (c.length > 0) {
+                    var o = JSON.parse(c);
+                    Quickshell.execDetached(["rm", "-f", Quickshell.env("HOME") + "/.local/share/macshell/pending_welcome"]);
+                    Qt.callLater(function() {
+                        if (setupAssistant) {
+                            setupAssistant.startUpdateWelcome(o.version || "0.5.1", o.title || "MacShell 0.5.1", o.notes || "");
+                        }
+                    });
+                }
+            } catch (err) {
+                Quickshell.execDetached(["rm", "-f", Quickshell.env("HOME") + "/.local/share/macshell/pending_welcome"]);
+            }
         }
     }
 
