@@ -486,6 +486,8 @@ Scope {
     property int kbIndex: 0                   // index of the active one
     property string kbMain: ""                // name of the main keyboard (Hyprland)
     property string recordFile: ""
+    property bool recordAudio: false
+    property string recordAudioSource: "default"
     property string fileQuery: ""
     property string fileSearchFor: ""
     property bool fileSearchPending: false
@@ -497,7 +499,7 @@ Scope {
         "barStyle", "barGlass", "glassRim", "glassGrain", "glassLiquid", "glassBlur", "barBgOpacity", "glassRealtime", "liveWallGlass", "glassDebug", "wallpaperPath", "use24h", "language", "showDate",
         "showSeconds", "showBatteryPercent", "showCpuRam", "showCpu", "showRam", "showGpu", "showDisk", "showTemp", "showNet", "showTray", "showSearch",
         "spotlightEnabled", "reduceMotion", "ccEnabled", "notificationsEnabled", "clockAppEnabled", "ccStyle", "barLogoMode", "barCustomLogoPath", "barWidgets", "weekStartsMonday", "terminal", "launcher",
-        "filesCmd", "clipboardCmd", "appUsage", "clipHistory", "clipAutoPaste", "emojiRecent", "screenshotDir", "screenshotSave", "screenshotClipboard", "screenshotNotify", "nightTemp", "ccControls", "ccMigRec", "wallpaperDir", "wallpaperFavs", "wallpaperCmd", "wallpaperVideo", "wpRestorePath", "uiSounds", "gamingMode", "gamingAuto", "ccMigGame", "lockArtBackground",
+        "filesCmd", "clipboardCmd", "appUsage", "clipHistory", "clipAutoPaste", "emojiRecent", "screenshotDir", "screenshotSave", "screenshotClipboard", "screenshotNotify", "recordAudio", "recordAudioSource", "nightTemp", "ccControls", "ccMigRec", "wallpaperDir", "wallpaperFavs", "wallpaperCmd", "wallpaperVideo", "wpRestorePath", "uiSounds", "gamingMode", "gamingAuto", "ccMigGame", "lockArtBackground",
         "lockClockStyle", "switcherStyle", "lockClockFont", "lockClockWeight", "lockClockMaterial", "lockClockIntensity", "lockClockTint", "lockClockTall", "lockClockDate", "autoContrast", "wallpaperAppearance", "wpPairLight", "wpPairDark",
         "notifDnd", "dnd", "nightOn", "keepAwake", "stageManager", "ccMigStage", 
         "kbRepeatRate", "kbRepeatDelay", "mouseSens", "mouseNatural", "tpNatural", "tpTap", "tpDwt", "tpScroll"]
@@ -2957,7 +2959,7 @@ Scope {
     Process {
         id: recordProc
         command: ["sh", "-c", [
-            'f="$1"; out="$2"; pf="${XDG_RUNTIME_DIR:-/tmp}/macbar-recorder.pid"; log="${XDG_RUNTIME_DIR:-/tmp}/macbar-recorder.log"',
+            'f="$1"; out="$2"; rec_audio="$3"; rec_source="$4"; pf="${XDG_RUNTIME_DIR:-/tmp}/macbar-recorder.pid"; log="${XDG_RUNTIME_DIR:-/tmp}/macbar-recorder.log"',
             'mkdir -p "$(dirname "$f")"',
             '# a recorder left behind by an earlier crash would record forever: finish it first',
             'if [ -f "$pf" ]; then op=$(cat "$pf" 2>/dev/null); if [ -n "$op" ] && [ "$(cat /proc/$op/comm 2>/dev/null)" = wf-recorder ]; then kill -INT "$op" 2>/dev/null; sleep 0.6; fi; fi',
@@ -2965,13 +2967,32 @@ Scope {
             'set -- -f "$f" -p preset=veryfast -p crf=20',
             '# with more than one monitor wf-recorder stops to ask which one (and fails with no terminal): record the focused one',
             '[ -n "$out" ] && set -- "$@" -o "$out"',
+            '# audio recording',
+            'if [ "$rec_audio" = "true" ]; then',
+            '    adev=""',
+            '    if [ "$rec_source" = "system" ]; then',
+            '        def_sink=$(pactl get-default-sink 2>/dev/null)',
+            '        [ -n "$def_sink" ] && adev="${def_sink}.monitor"',
+            '        [ -z "$adev" ] && adev=$(pactl list sources short 2>/dev/null | grep -i "monitor" | head -n1 | cut -f2)',
+            '    elif [ "$rec_source" = "mic" ]; then',
+            '        adev=$(pactl get-default-source 2>/dev/null)',
+            '        [ -z "$adev" ] && adev=$(pactl list sources short 2>/dev/null | grep -i -v "monitor" | head -n1 | cut -f2)',
+            '    elif [ -n "$rec_source" ] && [ "$rec_source" != "default" ]; then',
+            '        adev="$rec_source"',
+            '    fi',
+            '    if [ -n "$adev" ]; then',
+            '        set -- "$@" "--audio=$adev"',
+            '    else',
+            '        set -- "$@" "-a"',
+            '    fi',
+            'fi',
             'exec 2>"$log" </dev/null',
             '# wf-recorder records at the monitor refresh rate (144 fps on a 144 Hz screen): cap it at 60',
             'if wf-recorder --help 2>&1 | grep -q -- "--framerate"; then set -- "$@" -r 60; fi',
             '# --pdeathsig: if the shell dies, the recorder is told to finish (and close the file) instead of running on',
             'if command -v setpriv >/dev/null 2>&1; then exec setpriv --pdeathsig INT wf-recorder "$@"; fi',
             'exec wf-recorder "$@"'
-        ].join("\n"), "sh", root.recordFile, Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""]
+        ].join("\n"), "sh", root.recordFile, Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "", root.recordAudio ? "true" : "false", root.recordAudioSource || "default"]
         running: root.recRun
         onExited: (code, status) => {
             root.recRun = false;
@@ -8797,7 +8818,7 @@ Scope {
                                 width: parent.width - 62 - 10
                                 spacing: 1
                                 MorphText { animateWidth: false; duration: 420; width: parent.width; elide: Text.ElideRight; text: root.recording ? "Stop" : I18n.tr("Record"); color: tl.fg; font.family: Fonts.forWeight(Font.DemiBold, root.boldFontFamily); font.pixelSize: 13; font.weight: Font.DemiBold }
-                                MorphText { animateWidth: false; duration: 420; width: parent.width; elide: Text.ElideRight; text: root.recording ? root.recTime() : I18n.tr("Screen"); color: tl.fg2; font.family: Fonts.forWeight(Font.DemiBold, root.boldFontFamily); font.weight: Font.DemiBold; font.pixelSize: 12 }
+                                MorphText { animateWidth: false; duration: 420; width: parent.width; elide: Text.ElideRight; text: root.recording ? root.recTime() : (root.recordAudio ? (root.recordAudioSource === "system" ? I18n.tr("Screen \u2022 System") : (root.recordAudioSource === "mic" ? I18n.tr("Screen \u2022 Mic") : I18n.tr("Screen \u2022 Audio"))) : I18n.tr("Screen")); color: tl.fg2; font.family: Fonts.forWeight(Font.DemiBold, root.boldFontFamily); font.weight: Font.DemiBold; font.pixelSize: 12 }
                             }
                         }
                     }

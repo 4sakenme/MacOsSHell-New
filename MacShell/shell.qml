@@ -1,4 +1,4 @@
-22// macbar + macdock in ONE Quickshell process.
+// macbar + macdock in ONE Quickshell process.
 //
 // Install (everything together in one config):
 //   ~/.config/quickshell/macbar/shell.qml       (this file)
@@ -422,28 +422,6 @@ ShellRoot {
         }
     }
 
-    FileView {
-        id: pendingWelcomeFile
-        path: Quickshell.env("HOME") + "/.local/share/macshell/pending_welcome"
-        printErrors: false
-        onLoaded: {
-            try {
-                var c = text().trim();
-                if (c.length > 0) {
-                    var o = JSON.parse(c);
-                    Quickshell.execDetached(["rm", "-f", Quickshell.env("HOME") + "/.local/share/macshell/pending_welcome"]);
-                    Qt.callLater(function() {
-                        if (setupAssistant) {
-                            setupAssistant.startUpdateWelcome(o.version || "0.5.1", o.title || "MacShell 0.5.1", o.notes || "");
-                        }
-                    });
-                }
-            } catch (err) {
-                Quickshell.execDetached(["rm", "-f", Quickshell.env("HOME") + "/.local/share/macshell/pending_welcome"]);
-            }
-        }
-    }
-
     MacBar { id: macBar; hub: sharedHub }
     MacDock { id: macDock; hub: sharedHub; bar: macBar }
     // Keep the desktop layer below widgets; desktop placement also reserves each widget's live footprint.
@@ -623,5 +601,15 @@ ShellRoot {
         function off() { macBar.stageManager = false; }
         function reveal(on: bool) { stageManager.forceReveal = on; }
         function alwaysShow(on: bool) { stageManager.alwaysShow = on; }
+    }
+
+    // qs -c MacShell ipc call record toggle | start | stop | audio <bool> | source <string>
+    IpcHandler {
+        target: "record"
+        function toggle() { macBar.toggleRecording(); }
+        function start() { if (!macBar.recording) macBar.toggleRecording(); }
+        function stop() { if (macBar.recording) macBar.toggleRecording(); }
+        function audio(on: bool) { macBar.recordAudio = on; }
+        function source(s: string) { macBar.recordAudioSource = s; }
     }
 }

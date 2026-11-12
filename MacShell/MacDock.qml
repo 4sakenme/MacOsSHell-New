@@ -688,12 +688,12 @@ Scope {
             { id: "battery",    sec: 2, name: "Battery",         wg: "bolt",       c1: "#4CD964", c2: "#28A745", keys: "power energy charge profile performance game mode gaming fullscreen" },
             // 3 · Desktop
             { id: "dock",       sec: 3, name: "Desktop & Dock",  glyph: "dock",     c1: "#2C2C2E", c2: "#1C1C1E", keys: "size icon magnification zoom spacing margin distance corner radius round square edge hide auto labels indicators bounce trash monitor preview app switcher alt tab" },
-            { id: "menubar",    sec: 3, name: "Menu Bar",        glyph: "menubar",  c1: "#3D9BFF", c2: "#0A6CFF", keys: "panel bar height clock date seconds 24 hour battery tray search spotlight week monday style liquid bluetooth screenshots" },
+            { id: "menubar",    sec: 3, name: "Menu Bar",        glyph: "menubar",  c1: "#3D9BFF", c2: "#0A6CFF", keys: "panel bar height clock date seconds 24 hour battery tray search spotlight week monday style liquid bluetooth screenshots screen record recording audio video" },
             { id: "controlcenter", sec: 3, name: "Control Center", wg: "cc",       c1: "#8E8E93", c2: "#636366", keys: "modules tiles controls" },
             { id: "widgets",    sec: 3, name: "Widgets",         glyph: "widgets",  c1: "#FF9F0A", c2: "#FF7A00", keys: "desktop widgets weather clock calendar player image photo add remove arrange edit size temperature fahrenheit celsius city location" },
             // 4 · Notifications & Sound
             { id: "notifications", sec: 4, name: "Notifications", wg: "bell",      c1: "#FF5E57", c2: "#E8342A", keys: "alerts banners popups do not disturb screenshot" },
-            { id: "sound",      sec: 4, name: "Sound",           wg: "speaker",    c1: "#FF5E7E", c2: "#E8344F", keys: "volume output input microphone speakers headphones effects ui sounds" },
+            { id: "sound",      sec: 4, name: "Sound",           wg: "speaker",    c1: "#FF5E7E", c2: "#E8344F", keys: "volume output input microphone speakers headphones effects ui sounds screen record recording audio" },
             { id: "focus",      sec: 4, name: "Focus",           wg: "moon",       c1: "#7D7AFF", c2: "#5856D6", keys: "do not disturb keep awake sleep" },
             // 5 · Security & Accounts
             { id: "lockscreen", sec: 5, name: "Lock Screen",     wg: "lock",       c1: "#3A3A3C", c2: "#1C1C1E", keys: "lock password album lyrics media clock" },
@@ -2621,6 +2621,35 @@ Scope {
                         }
                     }
                 }
+                SLabel { t: pal; header: true; text: I18n.tr("Screen Recording") }
+                SCard {
+                    t: pal
+                    SRow {
+                        t: pal
+                        title: I18n.tr("Record Audio")
+                        subtitle: I18n.tr("Include microphone or system sound when recording the screen")
+                        SSwitch {
+                            t: pal
+                            checked: root.bar ? root.bar.recordAudio : false
+                            onToggled: v => { if (root.bar) root.bar.recordAudio = v; }
+                        }
+                    }
+                    SRow {
+                        t: pal
+                        visible: root.bar && root.bar.recordAudio
+                        title: I18n.tr("Audio Source")
+                        subtitle: I18n.tr("Select whether to capture default source, microphone, or system sound")
+                        SSegmented {
+                            t: pal
+                            model: [I18n.tr("Default"), I18n.tr("Microphone"), I18n.tr("System Sound")]
+                            segWidth: 96
+                            current: root.bar ? (root.bar.recordAudioSource === "mic" ? 1 : (root.bar.recordAudioSource === "system" ? 2 : 0)) : 0
+                            onPicked: i => {
+                                if (root.bar) root.bar.recordAudioSource = ["default", "mic", "system"][i];
+                            }
+                        }
+                    }
+                }
                 SLabel {
                     t: pal
                     text: I18n.tr("Accent color, appearance and font are in Appearance. Commands (terminal, launcher, files, clipboard) can be edited in ~/.config/macbar/settings.json.")
@@ -3948,6 +3977,35 @@ Scope {
                             readonly property bool cur: Pipewire.defaultAudioSource === modelData
                             subtitle: cur ? I18n.tr("Selected") : ""
                             SButton { t: pal; text: devRowSource.cur ? I18n.tr("In Use") : I18n.tr("Use"); onClicked: Pipewire.preferredDefaultAudioSource = devRowSource.modelData }
+                        }
+                    }
+                }
+                SLabel { t: pal; header: true; text: I18n.tr("Screen Recording") }
+                SCard {
+                    t: pal
+                    SRow {
+                        t: pal
+                        title: I18n.tr("Record Audio")
+                        subtitle: I18n.tr("Include microphone or system sound when recording the screen")
+                        SSwitch {
+                            t: pal
+                            checked: root.bar ? root.bar.recordAudio : false
+                            onToggled: v => { if (root.bar) root.bar.recordAudio = v; }
+                        }
+                    }
+                    SRow {
+                        t: pal
+                        visible: root.bar && root.bar.recordAudio
+                        title: I18n.tr("Audio Source")
+                        subtitle: I18n.tr("Select whether to capture default source, microphone, or system sound")
+                        SSegmented {
+                            t: pal
+                            model: [I18n.tr("Default"), I18n.tr("Microphone"), I18n.tr("System Audio")]
+                            segWidth: 96
+                            current: root.bar ? (root.bar.recordAudioSource === "mic" ? 1 : (root.bar.recordAudioSource === "system" ? 2 : 0)) : 0
+                            onPicked: i => {
+                                if (root.bar) root.bar.recordAudioSource = ["default", "mic", "system"][i];
+                            }
                         }
                     }
                 }
