@@ -477,6 +477,19 @@ Scope {
     property var ccControls: ["wifi", "nowplaying", "bluetooth", "airplane", "focus", "record", "nightshift", "keepawake", "display", "sound"]
     property bool ccMigRec: false              // one-time: add the Screen Recording tile to an existing Control Center layout
     property bool ccMigStage: false            // one-time: add Stage Manager tile to Control Center
+    property bool ccMigMirror: false           // one-time: add Screen Mirroring tile to Control Center
+    property var extMonitors: []               // live list from `hyprctl -j monitors all`
+    readonly property string primaryMonName: {
+        for (var i = 0; i < extMonitors.length; i++) {
+            var n = extMonitors[i].name || "";
+            if (n.indexOf("eDP") === 0 || n.indexOf("LVDS") === 0) return n;
+        }
+        if (hub && hub.dock && hub.dock.monitorPrimary) return hub.dock.monitorPrimary;
+        return extMonitors.length > 0 ? extMonitors[0].name : "";
+    }
+    readonly property var externalMons: extMonitors.filter(function (m) { return m.name !== primaryMonName; })
+    readonly property bool hasExternal: externalMons.length > 0
+    readonly property bool anyMirrored: externalMons.some(function (m) { return m.mirrorOf && m.mirrorOf !== "none"; })
     property bool stageManager: true           // macOS 3D Stage Manager enabled
     property bool recording: false
     property int recSecs: 0
@@ -501,7 +514,7 @@ Scope {
         "spotlightEnabled", "reduceMotion", "ccEnabled", "notificationsEnabled", "clockAppEnabled", "ccStyle", "barLogoMode", "barCustomLogoPath", "barWidgets", "weekStartsMonday", "terminal", "launcher",
         "filesCmd", "clipboardCmd", "appUsage", "clipHistory", "clipAutoPaste", "emojiRecent", "screenshotDir", "screenshotSave", "screenshotClipboard", "screenshotNotify", "recordAudio", "recordAudioSource", "nightTemp", "ccControls", "ccMigRec", "wallpaperDir", "wallpaperFavs", "wallpaperCmd", "wallpaperVideo", "wpRestorePath", "uiSounds", "gamingMode", "gamingAuto", "ccMigGame", "lockArtBackground",
         "lockClockStyle", "switcherStyle", "lockClockFont", "lockClockWeight", "lockClockMaterial", "lockClockIntensity", "lockClockTint", "lockClockTall", "lockClockDate", "autoContrast", "wallpaperAppearance", "wpPairLight", "wpPairDark",
-        "notifDnd", "dnd", "nightOn", "keepAwake", "stageManager", "ccMigStage", 
+        "notifDnd", "dnd", "nightOn", "keepAwake", "stageManager", "ccMigStage", "ccMigMirror",
         "kbRepeatRate", "kbRepeatDelay", "mouseSens", "mouseNatural", "tpNatural", "tpTap", "tpDwt", "tpScroll"]
     // Optional bar widgets; tray and Spotlight use their existing showTray/showSearch settings.
     property var barWidgets: ["appleMenu", "appMenus", "workspaces", "volume", "keyboard", "cpuRam", "notifications", "wifi", "bluetooth", "privacy", "controlCenter", "clock"]
@@ -541,13 +554,14 @@ Scope {
         { id: "keepawake",  label: I18n.tr("Keep Awake"),    glyph: "coffee",     w: 1, h: 1 },
         { id: "darkmode",   label: I18n.tr("Dark Mode"),     glyph: "contrast",   w: 1, h: 1 },
         { id: "stagemanager", label: I18n.tr("Stage Manager"), glyph: "stagemanager", w: 1, h: 1 },
+        { id: "mirror",     label: I18n.tr("Screen Mirroring"), glyph: "mirror", w: 1, h: 1 },
         { id: "gaming",     label: I18n.tr("Game Mode"),     glyph: "gamepad",    w: 2, h: 1 },
         { id: "record",     label: I18n.tr("Screen Recording"), glyph: "record",  w: 2, h: 1 },
         { id: "nowplaying", label: I18n.tr("Now Playing"),   glyph: "note",       w: 2, h: 2 },
         { id: "display",    label: I18n.tr("Display"),       glyph: "sun",        w: 4, h: 1 },
         { id: "sound",      label: I18n.tr("Sound"),         glyph: "speaker",    w: 4, h: 1 }
     ]
-    readonly property var ccDefault: ["wifi", "nowplaying", "bluetooth", "airplane", "focus", "record", "nightshift", "keepawake", "stagemanager", "display", "sound"]
+    readonly property var ccDefault: ["wifi", "nowplaying", "bluetooth", "airplane", "focus", "record", "nightshift", "keepawake", "stagemanager", "mirror", "display", "sound"]
     function ccDef(id) {
         for (var i = 0; i < ccCatalog.length; i++) if (ccCatalog[i].id === id) return ccCatalog[i];
         return null;
@@ -1019,6 +1033,10 @@ Scope {
                 rrect(2.0, 3.6, 3.2, 2.7, 0.8); ctx.fill();
                 rrect(2.0, 7.65, 3.2, 2.7, 0.8); ctx.fill();
                 rrect(2.0, 11.7, 3.2, 2.7, 0.8); ctx.fill();
+            } else if (k === "mirror") {
+                ctx.lineWidth = 1.5;
+                rrect(2.2, 3.0, 9.6, 7.6, 1.8); ctx.stroke();
+                rrect(6.2, 7.4, 9.6, 7.6, 1.8); ctx.fillStyle = color; ctx.fill();
             } else if (k === "appstore") {
                 ctx.lineWidth = 2.3;
                 line(10.0, 2.56, 5.5, 11.56);                       // left leg
@@ -4199,11 +4217,37 @@ Scope {
         }
     }
     Timer { id: gameProbeDelay; interval: 250; onTriggered: if (!gameProbe.running) gameProbe.running = true }
+    Process {
+        id: dispListProc
+        command: ["hyprctl", "-j", "monitors", "all"]
+        stdout: StdioCollector { onStreamFinished: { try { root.extMonitors = JSON.parse(text); } catch (e) {} } }
+        Component.onCompleted: root.refreshDisplays()
+    }
+    Timer {
+        id: dispRefreshT; interval: 650
+        onTriggered: {
+            root.refreshDisplays();
+            if (root.hub && root.hub.dock && root.hub.dock.refreshMons) root.hub.dock.refreshMons();
+        }
+    }
+    function refreshDisplays() { if (!dispListProc.running) dispListProc.running = true; }
+    function setDisplayMode(extName, mode) {
+        var pri = root.primaryMonName || "eDP-1";
+        if (mode === "mirror") {
+            Quickshell.execDetached(["hyprctl", "eval", "hl.monitor({ output = \"" + extName + "\", mode = \"preferred\", position = \"auto\", scale = 1, mirror = \"" + pri + "\" })"]);
+        } else if (mode === "extend-left") {
+            Quickshell.execDetached(["hyprctl", "eval", "hl.monitor({ output = \"" + extName + "\", mode = \"preferred\", position = \"auto-left\", scale = 1 })"]);
+        } else {
+            Quickshell.execDetached(["hyprctl", "eval", "hl.monitor({ output = \"" + extName + "\", mode = \"preferred\", position = \"auto-right\", scale = 1 })"]);
+        }
+        dispRefreshT.restart();
+    }
     Connections {
         target: Hyprland
         function onRawEvent(event) {
             var n = event.name;
             if (n === "fullscreen" || n === "activewindowv2" || n === "closewindow" || n === "workspacev2") gameProbeDelay.restart();
+            if (n === "monitoradded" || n === "monitoraddedv2" || n === "monitorremoved" || n === "monitorremovedv2") dispRefreshT.restart();
         }
     }
     onGamingAutoChanged: { if (!gamingAuto) gamingAutoActive = false; else gameProbeDelay.restart(); }
@@ -4282,11 +4326,20 @@ Scope {
                     root.ccControls = cs;
                 }
             }
+            if (!root.ccMigMirror) {
+                root.ccMigMirror = true;
+                var cm = root.ccControls.slice();
+                if (cm.indexOf("mirror") < 0) {
+                    var si = cm.indexOf("stagemanager");
+                    cm.splice(si >= 0 ? si + 1 : cm.length, 0, "mirror");
+                    root.ccControls = cm;
+                }
+            }
             root.settingsReady = true;
             inputApplyT.restart();
             if (root.barStyle === "liquid") root.startGlass();
         }
-        onLoadFailed: { root.ccMigRec = true; root.settingsReady = true; if (root.barStyle === "liquid") root.startGlass(); }
+        onLoadFailed: { root.ccMigRec = true; root.ccMigMirror = true; root.settingsReady = true; if (root.barStyle === "liquid") root.startGlass(); }
     }
 
     // ═════════════ LIQUID GLASS BACKEND (same pipeline as macdock) ═════════════
@@ -7732,6 +7785,139 @@ Scope {
                     }
                 }
 
+                // ═════════ Screen Mirroring / Extend Display (Control Center page) ═════════
+                Component {
+                    id: mirrorContent
+                    Column {
+                        id: mirrorCol
+                        property var pp: pal
+                        property bool showBack: false
+                        signal back()
+                        width: parent ? parent.width : 276
+                        spacing: 6
+
+                        Item {
+                            width: parent.width; height: 32
+                            Item {
+                                visible: mirrorCol.showBack
+                                x: 0; width: 30; height: parent.height
+                                Glyph { anchors.centerIn: parent; width: 12; height: 12; kind: "chevL"; color: pp.fg }
+                                MouseArea { anchors.fill: parent; onClicked: mirrorCol.back() }
+                            }
+                            Text {
+                                x: mirrorCol.showBack ? 30 : 6; anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("Screen Mirroring")
+                                color: pp.fg
+                                font.family: root.fontForWeight(Font.DemiBold, pp.fam); font.pixelSize: 15; font.weight: Font.DemiBold
+                            }
+                            Text {
+                                anchors.right: parent.right; anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("Refresh")
+                                color: root.accent; font.family: root.fontForWeight(Font.DemiBold, pp.fam); font.pixelSize: 11; font.weight: Font.DemiBold
+                                MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: root.refreshDisplays() }
+                            }
+                        }
+                        Rectangle { width: parent.width; height: 1; color: pp.sep }
+
+                        Column {
+                            visible: !root.hasExternal
+                            width: parent.width
+                            spacing: 6
+                            topPadding: 14; bottomPadding: 14
+                            Glyph { anchors.horizontalCenter: parent.horizontalCenter; width: 24; height: 24; kind: "mirror"; color: pp.fg2 }
+                            Text {
+                                width: parent.width; horizontalAlignment: Text.AlignHCenter
+                                text: I18n.tr("No external display connected")
+                                color: pp.fg
+                                font.family: root.fontForWeight(Font.DemiBold, pp.fam); font.pixelSize: 13; font.weight: Font.DemiBold
+                            }
+                            Text {
+                                width: parent.width - 16; anchors.horizontalCenter: parent.horizontalCenter
+                                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                                text: I18n.tr("Plug in HDMI to extend or mirror your screen. Drag windows across displays with Super + Ctrl + Right-Click.")
+                                color: pp.fg2
+                                font.family: root.fontForWeight(Font.Normal, pp.fam); font.pixelSize: 11
+                            }
+                        }
+
+                        Repeater {
+                            model: root.externalMons
+                            delegate: Column {
+                                id: extCard
+                                required property var modelData
+                                readonly property bool mirrored: !!(modelData.mirrorOf && modelData.mirrorOf !== "none")
+                                readonly property bool isLeft: !mirrored && (modelData.x < 0)
+                                readonly property bool isRight: !mirrored && (modelData.x >= 0)
+                                width: mirrorCol.width
+                                spacing: 4
+
+                                Item {
+                                    width: parent.width; height: 22
+                                    Text {
+                                        x: 6; anchors.verticalCenter: parent.verticalCenter
+                                        text: modelData.name + " · " + modelData.width + "×" + modelData.height
+                                        color: pp.fg2
+                                        font.family: root.fontForWeight(Font.DemiBold, pp.fam); font.pixelSize: 11; font.weight: Font.DemiBold
+                                    }
+                                }
+
+                                Repeater {
+                                    model: [
+                                        { id: "extend-right", active: extCard.isRight, title: I18n.tr("Extend Display (Right)"), sub: I18n.tr("Separate screen · drag with Super + Ctrl + RMB") },
+                                        { id: "extend-left",  active: extCard.isLeft,  title: I18n.tr("Extend Display (Left)"),  sub: I18n.tr("Separate screen on the left") },
+                                        { id: "mirror",       active: extCard.mirrored, title: I18n.tr("Mirror Display"),        sub: I18n.tr("Show the same screen as ") + root.primaryMonName }
+                                    ]
+                                    delegate: Item {
+                                        id: mRow
+                                        required property var modelData
+                                        width: extCard.width; height: 42
+                                        Rectangle {
+                                            anchors.fill: parent; radius: 8
+                                            color: mMa.containsMouse ? pp.rowHov : (mRow.modelData.active ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.14) : "transparent")
+                                        }
+                                        Column {
+                                            x: 8; anchors.verticalCenter: parent.verticalCenter
+                                            width: parent.width - 36
+                                            spacing: 1
+                                            Text { width: parent.width; elide: Text.ElideRight; text: mRow.modelData.title; color: pp.fg; font.family: root.fontForWeight(Font.DemiBold, pp.fam); font.pixelSize: 13; font.weight: Font.DemiBold }
+                                            Text { width: parent.width; elide: Text.ElideRight; text: mRow.modelData.sub; color: pp.fg2; font.family: root.fontForWeight(Font.Normal, pp.fam); font.pixelSize: 11 }
+                                        }
+                                        Glyph {
+                                            visible: mRow.modelData.active
+                                            anchors.right: parent.right; anchors.rightMargin: 10
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 12; height: 12; kind: "check"; color: root.accent
+                                        }
+                                        MouseArea {
+                                            id: mMa; anchors.fill: parent; hoverEnabled: true
+                                            onClicked: root.setDisplayMode(extCard.modelData.name, mRow.modelData.id)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { width: parent.width; height: 1; color: pp.sep }
+                        Item {
+                            width: parent.width; height: 32
+                            Rectangle { anchors.fill: parent; radius: 8; color: dispSetMa.containsMouse ? pp.rowHov : "transparent" }
+                            Text {
+                                x: 8; anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("Display Settings\u2026")
+                                color: pp.fg; font.family: root.fontForWeight(Font.DemiBold, pp.fam); font.pixelSize: 13; font.weight: Font.DemiBold
+                            }
+                            MouseArea {
+                                id: dispSetMa; anchors.fill: parent; hoverEnabled: true
+                                onClicked: {
+                                    ui.pop = "";
+                                    if (root.hub && root.hub.dock) root.hub.dock.openPrefs("displays");
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ═════════ Bluetooth list (shared by the top-bar popover and the Control Center page) ═════════
                 Component {
                     id: btContent
@@ -8500,7 +8686,7 @@ Scope {
                     id: cc
                     z: 10
                     width: 300
-                    height: ui.ccPage === "" ? ccCol.height : (ui.ccPage === "wifi" ? ccWifiPage.height : ccBtPage.height)
+                    height: ui.ccPage === "" ? ccCol.height : (ui.ccPage === "wifi" ? ccWifiPage.height : (ui.ccPage === "bt" ? ccBtPage.height : ccMirrorPage.height))
                     x: Math.max(8, ui.width - width - 10)
                     y: root.barH + 6
                     // opening (ColorOS 17): the panel springs out from the Control Center button, overshoots a little and
@@ -8654,6 +8840,7 @@ Scope {
                         case "keepawake": return cAwake;
                         case "darkmode": return cDark;
                         case "stagemanager": return cStageManager;
+                        case "mirror": return cMirror;
                         case "nowplaying": return cNowPlaying;
                         case "display": return cDisplay;
                         case "sound": return cSound;
@@ -8883,6 +9070,21 @@ Scope {
                         }
                     }
                     Component {
+                        id: cMirror
+                        CCTile {
+                            id: tlMirror
+                            clickable: true
+                            on: root.hasExternal
+                            onClicked: { root.refreshDisplays(); ui.ccPage = "mirror"; }
+                            t: ccPal; gx: ccg
+                            CCBtn {
+                                plain: true
+                                t: ccPal; gx: ccg; anchors.centerIn: parent
+                                kind: "mirror"; on: root.hasExternal
+                            }
+                        }
+                    }
+                    Component {
                         id: cNowPlaying
                         CCTile {
                             id: np
@@ -9090,6 +9292,28 @@ Scope {
                             x: 12; y: 12
                             width: parent.width - 24
                             sourceComponent: btContent
+                            onLoaded: { item.pp = ccPal; item.showBack = true; item.back.connect(function () { ui.ccPage = ""; }); }
+                        }
+                    }
+
+                    // Screen Mirroring / Extend Display page
+                    Item {
+                        id: ccMirrorPage
+                        readonly property bool shown: ui.ccPage === "mirror"
+                        width: parent.width
+                        height: mirrorPageLoad.height + 24
+                        opacity: shown ? 1 : 0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        GGlass { visible: root.ccStyle !== "macos"; anchors.fill: parent; gx: ccg; cornerR: 26; thickness: 22; shadowAmt: 0.45 }
+                        CornerBorder { visible: root.ccStyle !== "macos"; z: 2; anchors.fill: parent; cornerR: 26; dark: ccg.dark; tint: ccg.borderTint; amount: ccg.borderAmount; lineW: 0.8 }
+                        MouseArea { anchors.fill: parent }
+                        Loader {
+                            id: mirrorPageLoad
+                            active: ccMirrorPage.shown || ccMirrorPage.visible
+                            x: 12; y: 12
+                            width: parent.width - 24
+                            sourceComponent: mirrorContent
                             onLoaded: { item.pp = ccPal; item.showBack = true; item.back.connect(function () { ui.ccPage = ""; }); }
                         }
                     }

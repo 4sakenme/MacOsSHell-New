@@ -684,7 +684,7 @@ Scope {
             { id: "appearance", sec: 2, name: "Appearance",      glyph: "appearance", c1: "#3A3A3C", c2: "#1C1C1E", keys: "theme dark light auto mode accent color glass liquid apple style blur font spotlight top bar menus" },
             { id: "siri",       sec: 2, name: "Apple Intelligence & Siri", glyph: "siri", c1: "#00F0FF", c2: "#FF2D55", keys: "siri voice assistant ai gemini intelligence wake word edge glow type to siri" },
             { id: "wallpaper",  sec: 2, name: "Wallpaper",       glyph: "wallpaper", c1: "#5AC8FA", c2: "#007AFF", keys: "wallpaper background picture image video animated live motion desktop dynamic" },
-            { id: "displays",   sec: 2, name: "Displays",        wg: "sun",        c1: "#3D9BFF", c2: "#0A6CFF", keys: "brightness night shift monitor resolution refresh scale" },
+            { id: "displays",   sec: 2, name: "Displays",        wg: "sun",        c1: "#3D9BFF", c2: "#0A6CFF", keys: "brightness night shift monitor resolution refresh scale mirror extend hdmi external projector" },
             { id: "battery",    sec: 2, name: "Battery",         wg: "bolt",       c1: "#4CD964", c2: "#28A745", keys: "power energy charge profile performance game mode gaming fullscreen" },
             // 3 · Desktop
             { id: "dock",       sec: 3, name: "Desktop & Dock",  glyph: "dock",     c1: "#2C2C2E", c2: "#1C1C1E", keys: "size icon magnification zoom spacing margin distance corner radius round square edge hide auto labels indicators bounce trash monitor preview app switcher alt tab" },
@@ -3857,6 +3857,25 @@ Scope {
                             t: pal
                             title: (modelData.description || modelData.name).replace(/\s*\(.*\)$/, "")
                             subtitle: modelData.name + " · " + modelData.width + " × " + modelData.height + " @ " + Math.round(modelData.refreshRate) + I18n.tr(" Hz · Scale ") + modelData.scale
+                        }
+                        SRow {
+                            t: pal
+                            visible: root.monList.length > 1 && modelData.name !== (root.bar ? root.bar.primaryMonName : "")
+                            title: I18n.tr("Use as")
+                            subtitle: I18n.tr("Extend for presentation (drag windows to HDMI with Super + Ctrl + Right-Click) or Mirror")
+                            SSegmented {
+                                t: pal
+                                model: [I18n.tr("Extend Right"), I18n.tr("Extend Left"), I18n.tr("Mirror")]
+                                segWidth: 96
+                                current: {
+                                    if (monCard.modelData.mirrorOf && monCard.modelData.mirrorOf !== "none") return 2;
+                                    if (monCard.modelData.x < 0) return 1;
+                                    return 0;
+                                }
+                                onPicked: i => {
+                                    if (root.bar) root.bar.setDisplayMode(monCard.modelData.name, ["extend-right", "extend-left", "mirror"][i]);
+                                }
+                            }
                         }
                         SRow {
                             t: pal; title: I18n.tr("Resolution")
