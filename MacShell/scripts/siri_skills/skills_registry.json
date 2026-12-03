@@ -1,0 +1,68 @@
+{
+  "app_aliases": {
+    "finder": "org.gnome.Nautilus",
+    "tệp": "org.gnome.Nautilus",
+    "tập tin": "org.gnome.Nautilus",
+    "quản lý file": "org.gnome.Nautilus",
+    "nautilus": "org.gnome.Nautilus",
+    "trình duyệt": "firefox",
+    "browser": "firefox",
+    "firefox": "firefox",
+    "chrome": "google-chrome",
+    "vscode": "code",
+    "vs code": "code",
+    "code": "code",
+    "terminal": "kitty",
+    "kitty": "kitty",
+    "discord": "discord",
+    "spotify": "com.spotify.Client",
+    "nhạc": "com.spotify.Client",
+    "cài đặt": "qs -c MacShell ipc call settings open",
+    "settings": "qs -c MacShell ipc call settings open",
+    "fl studio": "fl64",
+    "obs": "obs"
+  },
+  "folder_aliases": {
+    "desktop": "~/Desktop",
+    "màn hình": "~/Desktop",
+    "downloads": "~/Downloads",
+    "tải xuống": "~/Downloads",
+    "documents": "~/Documents",
+    "tài liệu": "~/Documents",
+    "pictures": "~/Pictures",
+    "hình ảnh": "~/Pictures",
+    "ảnh": "~/Pictures",
+    "music": "~/Music",
+    "videos": "~/Videos",
+    "projects": "~/Projects",
+    "dự án": "~/Projects",
+    "macshell": "~/MacShell"
+  },
+  "custom_skills": {
+    "ponytown": {
+      "type": "url",
+      "target": "https://pony.town",
+      "reply": "Đã mở Pony Town trên trình duyệt."
+    },
+    "pony town": {
+      "type": "url",
+      "target": "https://pony.town",
+      "reply": "Đã mở Pony Town trên trình duyệt."
+    },
+    "tailscale": {
+      "type": "shell",
+      "target": "tailscale status",
+      "reply_prefix": "Trạng thái Tailscale:\n"
+    },
+    "youtube": {
+      "type": "url",
+      "target": "https://youtube.com",
+      "reply": "Đã mở YouTube."
+    },
+    "github": {
+      "type": "url",
+      "target": "https://github.com",
+      "reply": "Đã mở GitHub."
+    }
+  }
+}

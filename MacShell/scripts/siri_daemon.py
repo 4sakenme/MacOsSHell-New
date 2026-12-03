@@ -30,6 +30,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 MACSHELL_DIR = SCRIPT_DIR.parent
 VENV_PYTHON = MACSHELL_DIR / "venv" / "bin" / "python"
 
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from siri_skills import pc_skills
+
 if VENV_PYTHON.exists() and sys.executable != str(VENV_PYTHON) and "-c" not in sys.argv:
     try:
         os.execv(str(VENV_PYTHON), [str(VENV_PYTHON)] + sys.argv)
@@ -398,6 +403,11 @@ def handle_local_intent(query: str):
     if not norm_q:
         return None
 
+    # 0a. Modular PC Skills (0 AI tokens: custom skills, apps, folders/files, PC controls)
+    skill_res = pc_skills.try_zero_token_local_skill(raw_q)
+    if skill_res:
+        return skill_res
+
     # 0. CHỤP MÀN HÌNH (Screenshot)
     screenshot_keywords = ["chup man hinh", "chup anh man hinh", "chup man", "chup anh", "screenshot", "capture screen"]
     for sk in screenshot_keywords:
@@ -485,9 +495,9 @@ def handle_local_intent(query: str):
     return None
 
 
-# ── GEMINI API INTEGRATION ──
+# ── GEMINI API INTEGRATION (TOKEN-OPTIMIZED ROUTING & VISION) ──
 def query_gemini(prompt: str) -> str:
-    """Send question to Gemini model and return text response with Function Calling tools enabled."""
+    """Send question to Gemini model with dynamic tool pruning and optional screen vision."""
     global CONFIG
     CONFIG = load_config()
 
@@ -495,39 +505,84 @@ def query_gemini(prompt: str) -> str:
     if not api_key or api_key == "YOUR_GEMINI_API_KEY_HERE":
         return "Please configure your Gemini API key in Settings -> Apple Intelligence & Siri."
 
-    preferred_model = CONFIG.get("model", "gemini-2.5-flash-lite")
-    fallback_models = [preferred_model, "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest"]
+    preferred_model = CONFIG.get("model", "gemini-2.5-flash")
+    fallback_models = [preferred_model, "gemini-2.5-flash-lite", "gemini-flash-latest"]
     models_to_try = []
     for m in fallback_models:
         if m and m not in models_to_try:
             models_to_try.append(m)
 
-    system_instruction = (
-        "You are Siri, Apple's intelligent assistant on Linux (MacShell). "
-        "Keep your answers direct, concise, natural for speech, and helpful. "
-        "Use available tools when asked to launch apps, open URLs, play music, fetch weather, or search files. "
-        "When answering weather inquiries using the fetch_weather tool, synthesize a natural, friendly spoken reply "
-        "(mention temperature, feels-like if significantly different, conditions, and practical advice like bringing an umbrella if rain chance is high). "
-        "If the user does not specify a location for weather, assume 'Danang'. "
-        "Do not use markdown bolding (**) or bullet points (*) because your reply will be read aloud by TTS."
-    )
-
     from google import genai
     from google.genai import types
 
+    intent = pc_skills.classify_intent(prompt)
+
+    tools_list = None
+    max_tokens = 220
+    user_contents = prompt
+
+    if intent == "vision":
+        sys_inst = (
+            "You are Siri on Linux (MacShell). Look at the attached screenshot and PC state. "
+            "Answer concisely in Vietnamese/English matching user language, give clear step-by-step "
+            "guidance when asked, and call tools only if requested. Plain text only, no markdown bolding."
+        )
+        tools_list = [pc_skills.launch_app_smart, pc_skills.open_path, pc_skills.control_pc]
+        max_tokens = 420
+        pc_state = pc_skills.get_pc_state()
+        img_bytes = pc_skills.capture_screen_for_vision(max_width=1280)
+        text_part = f"{prompt}\n[PC: {pc_state}]"
+        if img_bytes:
+            user_contents = [
+                types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                text_part,
+            ]
+        else:
+            user_contents = text_part
+    elif intent == "app_file":
+        sys_inst = (
+            "You are Siri on Linux (MacShell). Use launch_app_smart, open_path, or search_files "
+            "to open apps, folders, or files. Reply in 1-2 short plain sentences."
+        )
+        tools_list = [pc_skills.launch_app_smart, pc_skills.open_path, search_files]
+        max_tokens = 220
+    elif intent == "pc_control":
+        sys_inst = (
+            "You are Siri on Linux (MacShell). Use get_pc_state, control_pc, or launch_app_smart "
+            "to inspect or control the PC. Reply in 1-2 short plain sentences."
+        )
+        tools_list = [pc_skills.get_pc_state, pc_skills.control_pc, pc_skills.launch_app_smart]
+        max_tokens = 240
+    elif intent == "web_media":
+        sys_inst = (
+            "You are Siri on Linux (MacShell). Use open_url, play_music, or fetch_weather "
+            "(default location 'Danang'). Reply concisely in plain text."
+        )
+        tools_list = [open_url, play_music, fetch_weather]
+        max_tokens = 240
+    else:
+        sys_inst = (
+            "You are Siri on Linux (MacShell). Reply concisely, naturally, and directly in plain text."
+        )
+        tools_list = None
+        max_tokens = 220
+
     client = genai.Client(api_key=api_key)
-    config = types.GenerateContentConfig(
-        system_instruction=system_instruction,
-        tools=[launch_app, open_url, play_music, fetch_weather, search_files, take_screenshot],
-        temperature=0.3
-    )
+    cfg_kwargs = {
+        "system_instruction": sys_inst,
+        "temperature": 0.3,
+        "max_output_tokens": max_tokens,
+    }
+    if tools_list:
+        cfg_kwargs["tools"] = tools_list
+    config = types.GenerateContentConfig(**cfg_kwargs)
 
     last_error = ""
     for model_name in models_to_try:
         for attempt in range(2):
             try:
                 chat = client.chats.create(model=model_name, config=config)
-                response = chat.send_message(prompt)
+                response = chat.send_message(user_contents)
                 if response and response.text:
                     return response.text.strip()
             except Exception as e:
