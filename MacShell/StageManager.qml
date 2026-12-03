@@ -774,26 +774,21 @@ Scope {
                                             }
                                         }
 
-                                        // 3D Drop Shadow per deck layer
+                                        // Lightweight 3D Drop Shadow (zero GPU blur FBO overhead)
                                         Rectangle {
                                             anchors.fill: layerFrame
-                                            radius: layerFrame.radius
-                                            color: "#90000000"
-                                            transform: Translate { x: 8 + depth * 3; y: 12 + depth * 2 }
-                                            layer.enabled: true
-                                            layer.effect: MultiEffect {
-                                                blurEnabled: true
-                                                blurMax: 32
-                                                blur: 0.6
-                                            }
+                                            anchors.margins: -2
+                                            radius: layerFrame.radius + 2
+                                            color: Qt.rgba(0, 0, 0, 0.34)
+                                            transform: Translate { x: 6 + depth * 3; y: 8 + depth * 2 }
                                         }
 
-                                        // Window Thumbnail Frame
+                                        // Window Thumbnail Frame (opaque solid dark backing so wallpaper never bleeds through)
                                         Rectangle {
                                             id: layerFrame
                                             anchors.fill: parent
-                                            radius: 12
-                                            color: Qt.rgba(0.12, 0.12, 0.15, 0.88)
+                                            radius: 10
+                                            color: "#1B1B1F"
                                             clip: true
                                             border.width: (clusterWrapper.isTargetDrop || deckLayer.isThisSubHovered) ? 2 : 1
                                             border.color: clusterWrapper.isTargetDrop ? "#38bdf8" : (deckLayer.isThisSubHovered ? "#38bdf8" : (clusterWrapper.isHovered ? "#60ffffff" : "#30ffffff"))
@@ -896,14 +891,6 @@ Scope {
                                             border.color: Qt.rgba(1, 1, 1, 0.18)
                                             scale: clusterWrapper.isHovered ? 1.12 : 1.0
                                             Behavior on scale { NumberAnimation { duration: 200 } }
-
-                                            layer.enabled: true
-                                            layer.effect: MultiEffect {
-                                                shadowEnabled: true
-                                                shadowColor: "#90000000"
-                                                shadowBlur: 0.4
-                                                shadowVerticalOffset: 2
-                                            }
 
                                             Image {
                                                 anchors.centerIn: parent
@@ -1066,14 +1053,6 @@ Scope {
                 border.color: "#38bdf8"
                 visible: false
                 z: 200
-
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    shadowEnabled: true
-                    shadowColor: "#90000000"
-                    shadowBlur: 0.6
-                    shadowVerticalOffset: 6
-                }
 
                 Image {
                     anchors.centerIn: parent
@@ -1278,7 +1257,7 @@ Scope {
                         border.color: Qt.rgba(1, 1, 1, 0.45)
                         clip: true
 
-                        layer.enabled: true
+                        layer.enabled: !root.nativePluginActive && swapOverlay.visible
                         layer.effect: MultiEffect {
                             shadowEnabled: true
                             shadowColor: "#a0000000"
@@ -1290,7 +1269,7 @@ Scope {
                         Loader {
                             id: inScLoader
                             anchors.fill: parent
-                            active: swapOverlay.incomingWin && swapOverlay.incomingWin.tl !== null
+                            active: !root.nativePluginActive && swapOverlay.incomingWin && swapOverlay.incomingWin.tl !== null
                             sourceComponent: ScreencopyView {
                                 anchors.fill: parent
                                 captureSource: (swapOverlay.incomingWin && swapOverlay.incomingWin.tl) ? swapOverlay.incomingWin.tl : null
@@ -1417,7 +1396,7 @@ Scope {
                         border.color: Qt.rgba(1, 1, 1, 0.35)
                         clip: true
 
-                        layer.enabled: true
+                        layer.enabled: !root.nativePluginActive && swapOverlay.visible
                         layer.effect: MultiEffect {
                             shadowEnabled: true
                             shadowColor: "#a0000000"
@@ -1428,7 +1407,7 @@ Scope {
                         Loader {
                             id: outScLoader
                             anchors.fill: parent
-                            active: swapOverlay.outgoingWin && swapOverlay.outgoingWin.tl !== null
+                            active: !root.nativePluginActive && swapOverlay.outgoingWin && swapOverlay.outgoingWin.tl !== null
                             sourceComponent: ScreencopyView {
                                 anchors.fill: parent
                                 captureSource: (swapOverlay.outgoingWin && swapOverlay.outgoingWin.tl) ? swapOverlay.outgoingWin.tl : null

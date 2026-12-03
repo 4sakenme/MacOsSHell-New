@@ -27,7 +27,7 @@ using namespace Render::GL;
 
 namespace {
 
-constexpr float STAGE_ANIM_MS = 320.0f;
+constexpr float STAGE_ANIM_MS = 680.0f;
 constexpr float HOLD_MS       = 380.0f;
 
 // Cubic-bezier(0.22, 1.0, 0.36, 1.0) — authentic macOS Stage Manager spring curve
