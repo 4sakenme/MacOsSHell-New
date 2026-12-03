@@ -215,22 +215,62 @@ Scope {
 
     function checkForUpdates(announce) {
         updateAnnounce = announce === true;
-        if (updateProc.running || applyUpdateProc.running) return;
+        if (updateProc.running || updateApplying) return;
         updateChecking = true;
         updateProc.command = ["bash", updateScript, "check"];
         updateProc.running = true;
     }
 
     function applyUpdate() {
-        if (applyUpdateProc.running) return;
+        if (updateApplying) return;
         updateApplying = true;
         updateState = "updating";
         updateProgress = 5;
-        updateStatusText = "Connecting to GitHub repository...";
+        updateStatusText = "Starting detached updater...";
         updateLogText = "";
         updateErrorMessage = "";
-        applyUpdateProc.command = ["bash", updateScript, "apply"];
-        applyUpdateProc.running = true;
+        Quickshell.execDetached(["bash", updateScript, "apply-detached"]);
+        updateLogPoll.restart();
+    }
+
+    FileView {
+        id: updateLogView
+        path: Quickshell.env("HOME") + "/.local/share/macshell/update.log"
+        printErrors: false
+        onLoaded: {
+            var txt = text() || "";
+            if (txt.length > 15000) txt = txt.slice(-15000);
+            root.updateLogText = txt;
+            var lines = txt.split("\n");
+            for (var i = 0; i < lines.length; i++) {
+                var line = lines[i];
+                if (line.indexOf("PROGRESS:") === 0) {
+                    var parts = line.split(":");
+                    if (parts.length >= 3) {
+                        var p = parseInt(parts[1]);
+                        if (!isNaN(p)) root.updateProgress = p;
+                        var msg = parts.slice(2).join(":");
+                        root.updateStatusText = msg;
+                        if (msg.indexOf("Error:") === 0) {
+                            root.updateApplying = false;
+                            root.updateState = "error";
+                            root.updateErrorMessage = msg;
+                            updateLogPoll.stop();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Timer {
+        id: updateLogPoll
+        interval: 300
+        repeat: true
+        running: false
+        onTriggered: {
+            if (!root.updateApplying) { stop(); return; }
+            updateLogView.reload();
+        }
     }
 
     function openUpdateLink() { Quickshell.execDetached(["xdg-open", updateUrl]); }
@@ -269,47 +309,6 @@ Scope {
             }
         }
         onExited: root.updateChecking = false
-    }
-
-    Process {
-        id: applyUpdateProc
-        stdout: SplitParser {
-            onRead: line => {
-                root.updateLogText += line + "\n";
-                if (root.updateLogText.length > 15000) root.updateLogText = root.updateLogText.slice(-15000);
-                if (line.indexOf("PROGRESS:") === 0) {
-                    var parts = line.split(":");
-                    if (parts.length >= 3) {
-                        var p = parseInt(parts[1]);
-                        if (!isNaN(p)) root.updateProgress = p;
-                        root.updateStatusText = parts.slice(2).join(":");
-                    }
-                }
-            }
-        }
-        onExited: exitCode => {
-            root.updateApplying = false;
-            if (exitCode === 0) {
-                root.updateProgress = 100;
-                root.updateState = "completed";
-                root.updateCurrentVersion = root.updateVersion;
-                if (root.updateCommitLatest) root.updateCommitCurrent = root.updateCommitLatest;
-                root.updateStatusText = "Update completed successfully! MacShell has reloaded.";
-                try {
-                    if (root.hub && root.hub.dock) {
-                        root.hub.dock.prefsOpen = false;
-                    }
-                } catch (e1) {}
-                try {
-                    if (root.hub && root.hub.setupAssistant) {
-                        root.hub.setupAssistant.startUpdateWelcome(root.updateVersion, root.updateReleaseTitle, root.updateReleaseNotes);
-                    }
-                } catch (e2) {}
-            } else {
-                root.updateState = "error";
-                root.updateErrorMessage = "Update failed (exit code " + exitCode + "). Check log details.";
-            }
-        }
     }
 
     readonly property string recentScript: decodeURIComponent(String(Qt.resolvedUrl("assets/recent-files.sh")).replace(/^file:\/\//, ""))
