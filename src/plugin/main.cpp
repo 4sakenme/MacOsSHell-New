@@ -5,6 +5,8 @@
 
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <memory>
+#include <optional>
+#include <sstream>
 #include <string>
 
 inline HANDLE PHANDLE = nullptr;
@@ -32,9 +34,15 @@ std::string handleIpcCommand(const std::string& line) {
         return std::string("{\"ok\":true,\"tileSnapper\":") + (MacNux::CTileSnapper::isEnabled() ? "true}" : "false}");
     }
     if (line.starts_with("activate_group ")) {
+        std::istringstream iss(line.substr(15));
         int gid = 0;
-        try { gid = std::stoi(line.substr(15)); } catch (...) {}
-        bool ok = MacNux::CStageManager::activateGroup(gid);
+        iss >> gid;
+        std::optional<CBox> slot;
+        double sx = 0, sy = 0, sw = 0, sh = 0;
+        if (iss >> sx >> sy >> sw >> sh && sw > 10 && sh > 10) {
+            slot = CBox{sx, sy, sw, sh};
+        }
+        bool ok = MacNux::CStageManager::activateGroup(gid, slot);
         return ok ? "{\"ok\":true}" : "{\"ok\":false}";
     }
     if (line.starts_with("group_into_active ")) {

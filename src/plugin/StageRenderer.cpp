@@ -26,17 +26,17 @@ using namespace Render::GL;
 
 namespace {
 
-constexpr float STAGE_ANIM_MS = 280.0f;
+constexpr float STAGE_ANIM_MS = 460.0f;
 
-// Cubic-bezier(0.22, 1.0, 0.36, 1.0) — crisp macOS Stage Manager spring curve
+// Cubic-bezier(0.16, 1.0, 0.30, 1.0) — slow, silky macOS Stage Manager deceleration
 float macSpring(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
-    // Fast Newton-Raphson solve for x(u) = t on (0.22, 1.0, 0.36, 1.0)
+    // Fast Newton-Raphson solve for x(u) = t on (0.16, 1.0, 0.30, 1.0)
     float u = t;
     for (int i = 0; i < 4; ++i) {
         float inv = 1.0f - u;
-        float x   = 3.0f * inv * inv * u * 0.22f + 3.0f * inv * u * u * 0.36f + u * u * u;
-        float dx  = 3.0f * inv * inv * 0.22f + 6.0f * inv * u * (0.36f - 0.22f) + 3.0f * u * u * (1.0f - 0.36f);
+        float x   = 3.0f * inv * inv * u * 0.16f + 3.0f * inv * u * u * 0.30f + u * u * u;
+        float dx  = 3.0f * inv * inv * 0.16f + 6.0f * inv * u * (0.30f - 0.16f) + 3.0f * u * u * (1.0f - 0.30f);
         if (std::abs(dx) < 1e-4f)
             break;
         u = std::clamp(u - (x - t) / dx, 0.0f, 1.0f);
@@ -308,6 +308,7 @@ void finishAnim(CStageFlyTransformer* raw) {
     if (raw)
         raw->m_detached = true;
     if (win) {
+        win->effects().transformers()->removeInactive();
         g_pHyprRenderer->damageWindow(win);
         if (auto mon = win->m_monitor.lock())
             g_pHyprRenderer->damageMonitor(mon);
@@ -353,8 +354,10 @@ void CStageRenderer::shutdown() {
     for (auto& a : s_anims) {
         if (a.transformer)
             a.transformer->m_detached = true;
-        if (auto w = a.window.lock())
+        if (auto w = a.window.lock()) {
+            w->effects().transformers()->removeInactive();
             g_pHyprRenderer->damageWindow(w);
+        }
         if (a.timer)
             a.timer->cancel();
     }
@@ -382,6 +385,7 @@ void CStageRenderer::cancelFor(PHLWINDOW window) {
         if (it->window.lock() == window) {
             if (it->transformer)
                 it->transformer->m_detached = true;
+            window->effects().transformers()->removeInactive();
             g_pHyprRenderer->damageWindow(window);
             if (it->timer)
                 it->timer->cancel();
