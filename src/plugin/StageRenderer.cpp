@@ -16,6 +16,7 @@
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/Shader.hpp>
+#include <hyprland/src/render/pass/SurfacePassElement.hpp>
 #include <hyprland/src/render/transformer/Transformer.hpp>
 #include <hyprland/src/render/transformer/TransformerList.hpp>
 #include <memory>
@@ -224,6 +225,12 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
     int  priority() const override { return 55; }
     bool active() const override { return !m_detached; }
     bool blocksDirectScanout() const override { return true; }
+    void preWindowRender(Render::CRenderContext&, CSurfacePassElement::SRenderData* pRenderData) override {
+        if (pRenderData) {
+            pRenderData->blur     = false;
+            pRenderData->decorate = false;
+        }
+    }
 
     CBox coveredGlobal(const PHLMONITOR& mon) const {
         CBox cur = m_lastBox.empty() ? m_stripSlot : m_lastBox;
@@ -375,6 +382,12 @@ class CWobblyDragTransformer : public Render::IWindowTransformer {
     int  priority() const override { return 45; }
     bool active() const override { return !m_detached; }
     bool blocksDirectScanout() const override { return true; }
+    void preWindowRender(Render::CRenderContext&, CSurfacePassElement::SRenderData* pRenderData) override {
+        if (pRenderData) {
+            pRenderData->blur     = false;
+            pRenderData->decorate = false;
+        }
+    }
 
     void stepSpring() {
         auto  now = Clock::now();
@@ -519,6 +532,7 @@ void suppressBlurShadow(const PHLWINDOW& win) {
         return;
     win->m_ruleApplicator->noBlur().set(true, Desktop::Types::PRIORITY_SET_PROP);
     win->m_ruleApplicator->noShadow().set(true, Desktop::Types::PRIORITY_SET_PROP);
+    win->m_ruleApplicator->decorate().set(false, Desktop::Types::PRIORITY_SET_PROP);
 }
 
 void restoreBlurShadow(const PHLWINDOW& win) {
@@ -526,6 +540,7 @@ void restoreBlurShadow(const PHLWINDOW& win) {
         return;
     win->m_ruleApplicator->noBlur().unset(Desktop::Types::PRIORITY_SET_PROP);
     win->m_ruleApplicator->noShadow().unset(Desktop::Types::PRIORITY_SET_PROP);
+    win->m_ruleApplicator->decorate().unset(Desktop::Types::PRIORITY_SET_PROP);
 }
 
 void cancelWobblyFor(const PHLWINDOW& win) {
