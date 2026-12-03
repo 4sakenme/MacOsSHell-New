@@ -12,6 +12,7 @@ Siri Edge Glow & Voice AI Assistant Daemon for MacShell (Quickshell)
 
 import sys
 import os
+import shutil
 import gc
 from collections import deque
 import json
@@ -1022,7 +1023,6 @@ def handle_query_mode(query_text: str, enable_tts: bool = True):
     SiriIPC.activate(True)
     SiriIPC.set_state("thinking")
     SiriIPC.set_prompt(query_text)
-    SiriIPC.set_response("Processing request...")
 
     # Check Local-First Intent Router (0 AI Tokens)
     local_ans = handle_local_intent(query_text)

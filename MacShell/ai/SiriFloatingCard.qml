@@ -75,7 +75,7 @@ Scope {
         isOpen = true;
 
         queryProc.command = [
-            "/home/kuro/.config/quickshell/MacShell/venv/bin/python",
+            "python3",
             "/home/kuro/.config/quickshell/MacShell/scripts/siri_daemon.py",
             "--query", cleanPrompt
         ];
@@ -405,17 +405,18 @@ Scope {
                             model: 8
                             delegate: Rectangle {
                                 required property int index
-                                readonly property real angle: (index / 8.0) * Math.PI * 2.0 + root.animTime * 5.2
-                                readonly property real phase: ((index / 8.0) - (root.animTime * 0.85) % 1.0 + 1.0) % 1.0
-                                readonly property real dotSize: 3 + phase * 2.5
+                                readonly property real angle: (index / 8.0) * Math.PI * 2.0 - Math.PI * 0.5
+                                readonly property real wave: root.animTime * 2.2
+                                readonly property real pulse: Math.pow(0.5 + 0.5 * Math.cos(angle - wave), 3.0)
+                                readonly property real dotSize: 2.4 + 4.4 * pulse
 
                                 width: dotSize
                                 height: dotSize
                                 radius: dotSize * 0.5
                                 color: "white"
-                                opacity: 0.25 + phase * 0.75
-                                x: 12 + Math.cos(angle) * 8.0 - width * 0.5
-                                y: 12 + Math.sin(angle) * 8.0 - height * 0.5
+                                opacity: 0.22 + 0.78 * pulse
+                                x: 12 + Math.cos(angle) * 8.2 - width * 0.5
+                                y: 12 + Math.sin(angle) * 8.2 - height * 0.5
                             }
                         }
                     }
