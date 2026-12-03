@@ -408,6 +408,34 @@ Scope {
         root.updateWindows();
     }
 
+    // ── Shift + Click: pull a window from a background cluster into the active Stage ──
+    function groupClusterIntoActive(cluster, specificIdx) {
+        if (!cluster || !cluster.windows || cluster.windows.length === 0) return;
+        var tWin = (specificIdx !== undefined && specificIdx >= 0 && specificIdx < cluster.windows.length)
+            ? cluster.windows[specificIdx]
+            : cluster.windows[0];
+        if (!tWin || !tWin.address) return;
+
+        var activeWs = (root.activeIpcObject && root.activeIpcObject.workspace && root.activeIpcObject.workspace.id > 0)
+            ? root.activeIpcObject.workspace.id
+            : (Hyprland.focusedMonitor && Hyprland.focusedMonitor.activeWorkspace ? Hyprland.focusedMonitor.activeWorkspace.id : 1);
+        var targetAddr = String(tWin.address).replace(/^0x/, "");
+        var activeClusterId = (root.activeAddress && root.customGroups[root.activeAddress])
+            ? root.customGroups[root.activeAddress]
+            : ("ws_" + activeWs);
+
+        Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.window.move({ workspace = " + activeWs + ", follow = false, window = \"address:0x" + targetAddr + "\" })"]);
+        var map = {};
+        for (var k in root.customGroups) map[k] = root.customGroups[k];
+        if (root.activeAddress) map[root.activeAddress] = activeClusterId;
+        map[root.normAddr(tWin.address)] = activeClusterId;
+        root.customGroups = map;
+        if (root.hub && root.hub.bar && typeof root.hub.bar.playSound === "function") {
+            root.hub.bar.playSound("tink", 0.35);
+        }
+        root.updateWindows();
+    }
+
     // Per-monitor PanelWindow
     Variants {
         model: Quickshell.screens
@@ -950,7 +978,9 @@ Scope {
                                         var clickedSubIdx = clusterWrapper.hoveredSubIndex >= 0 ? clusterWrapper.hoveredSubIndex : undefined;
                                         var isAlreadyActive = root.isClusterActive(clusterWrapper.modelData);
 
-                                        if (isAlreadyActive && clusterWrapper.modelData.windows.length > 1) {
+                                        if ((mouse.modifiers & Qt.ShiftModifier) && !isAlreadyActive) {
+                                            root.groupClusterIntoActive(clusterWrapper.modelData, clickedSubIdx);
+                                        } else if (isAlreadyActive && clusterWrapper.modelData.windows.length > 1) {
                                             // Cluster has >= 2 windows and is ALREADY active in the center:
                                             // Repeated clicks trigger the Shuffle loop!
                                             root.shuffleCluster(clusterWrapper.modelData, clickedSubIdx);

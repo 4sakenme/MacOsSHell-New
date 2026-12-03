@@ -45,6 +45,9 @@ Scope {
             if (!c.mapped || c.hidden || c.fullscreen) return null;
             // our own windows have their lights already
             if (c.class === "org.quickshell" || c.class === "quickshell") return null;
+            // Nautilus already renders native macOS 26 Tahoe circular traffic lights on the left
+            var lc = String(c.class || "").toLowerCase();
+            if (lc === "org.gnome.nautilus" || lc === "nautilus") return null;
             if (c.size && (c.size[0] < 220 || c.size[1] < 120)) return null;
             return c;
         }
@@ -98,14 +101,16 @@ Scope {
                 Behavior on x { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 Behavior on y { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
-                // a soft plate so the lights stay readable on any window
+                // a soft Tahoe Liquid Glass plate so the lights stay readable on any window
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: -5
-                    radius: 11
-                    color: root.darkMode ? Qt.rgba(0, 0, 0, 0.28) : Qt.rgba(1, 1, 1, 0.3)
-                    opacity: hover.hovered ? 1 : 0.55
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    radius: 12
+                    color: root.darkMode ? Qt.rgba(0.11, 0.12, 0.15, 0.42) : Qt.rgba(1, 1, 1, 0.42)
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.22)
+                    opacity: hover.hovered ? 1 : 0.72
+                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 }
                 HoverHandler { id: hover }
 
@@ -119,7 +124,7 @@ Scope {
                             id: light
                             required property var modelData
                             required property int index
-                            width: 13; height: 13; radius: 6.5
+                            width: 14; height: 14; radius: 7
                             color: (root.colorOnHover ? hover.hovered : true) ? modelData.c
                                  : (root.darkMode ? Qt.rgba(1, 1, 1, 0.26) : Qt.rgba(0, 0, 0, 0.22))
                             Behavior on color { ColorAnimation { duration: 160 } }

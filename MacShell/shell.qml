@@ -48,6 +48,7 @@ ShellRoot {
         property var reminders: remindersApp
         property var about: aboutApp
         property var stagemanager: stageManager
+    property var snapmanager: snapManager
         property var siriEdgeGlow: siriEdgeGlow
         property var setupAssistant: null
         property var minFx: null
@@ -437,6 +438,7 @@ ShellRoot {
     WindowBar { id: windowBar; hub: sharedHub }
     Installer { id: depsInstaller; hub: sharedHub }
     StageManager { id: stageManager; hub: sharedHub; enabled: macBar.stageManager && sharedHub.setupCompleted }
+    SnapManager { id: snapManager; hub: sharedHub; enabled: macBar.windowSnap && sharedHub.setupCompleted }
     SiriEdgeGlow { id: siriEdgeGlow; hub: sharedHub; typeToSiri: typeToSiri }
     TypeToSiri { id: typeToSiri; edgeGlow: siriEdgeGlow }
     SetupAssistant { id: setupAssistant; hub: sharedHub; active: sharedHub.setupChecked && !sharedHub.setupCompleted }
@@ -447,6 +449,7 @@ ShellRoot {
         sharedHub.widgets = macWidgets;
         sharedHub.about = aboutApp;
         sharedHub.stagemanager = stageManager;
+        sharedHub.snapmanager = snapManager;
         sharedHub.desktop = desktopIcons;
         sharedHub.setupAssistant = setupAssistant;
         sharedHub.minFx = minFx;

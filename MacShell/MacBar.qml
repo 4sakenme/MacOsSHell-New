@@ -477,6 +477,8 @@ Scope {
     property bool ccMigRec: false              // one-time: add the Screen Recording tile to an existing Control Center layout
     property bool ccMigStage: false            // one-time: add Stage Manager tile to Control Center
     property bool ccMigMirror: false           // one-time: add Screen Mirroring tile to Control Center
+    property bool ccMigSnap: false             // one-time: add Window Snap tile to Control Center
+    property bool ccMigTelemetry: false        // one-time: add CPU/MEM/DISK rings tile to Control Center
     property var extMonitors: []               // live list from `hyprctl -j monitors all`
     readonly property string primaryMonName: {
         for (var i = 0; i < extMonitors.length; i++) {
@@ -490,6 +492,7 @@ Scope {
     readonly property bool hasExternal: externalMons.length > 0
     readonly property bool anyMirrored: externalMons.some(function (m) { return m.mirrorOf && m.mirrorOf !== "none"; })
     property bool stageManager: true           // macOS 3D Stage Manager enabled
+    property bool windowSnap: true             // macOS Sequoia Drag-and-Drop Window Snap enabled
     property bool recording: false
     property int recSecs: 0
     property var otherConnections: []
@@ -513,7 +516,7 @@ Scope {
         "spotlightEnabled", "reduceMotion", "ccEnabled", "notificationsEnabled", "clockAppEnabled", "ccStyle", "barLogoMode", "barCustomLogoPath", "barWidgets", "weekStartsMonday", "terminal", "launcher",
         "filesCmd", "clipboardCmd", "appUsage", "clipHistory", "clipAutoPaste", "emojiRecent", "screenshotDir", "screenshotSave", "screenshotClipboard", "screenshotNotify", "recordAudio", "recordAudioSource", "nightTemp", "ccControls", "ccMigRec", "wallpaperDir", "wallpaperFavs", "wallpaperCmd", "wallpaperVideo", "wpRestorePath", "uiSounds", "gamingMode", "gamingAuto", "ccMigGame", "lockArtBackground",
         "lockClockStyle", "switcherStyle", "lockClockFont", "lockClockWeight", "lockClockMaterial", "lockClockIntensity", "lockClockTint", "lockClockTall", "lockClockDate", "autoContrast", "wallpaperAppearance", "wpPairLight", "wpPairDark",
-        "notifDnd", "dnd", "nightOn", "keepAwake", "stageManager", "ccMigStage", "ccMigMirror",
+        "notifDnd", "dnd", "nightOn", "keepAwake", "stageManager", "ccMigStage", "ccMigMirror", "windowSnap", "ccMigSnap", "ccMigTelemetry",
         "kbRepeatRate", "kbRepeatDelay", "mouseSens", "mouseNatural", "tpNatural", "tpTap", "tpDwt", "tpScroll"]
     // Optional bar widgets; tray and Spotlight use their existing showTray/showSearch settings.
     property var barWidgets: ["appleMenu", "appMenus", "workspaces", "volume", "keyboard", "cpuRam", "notifications", "wifi", "bluetooth", "privacy", "controlCenter", "clock"]
@@ -553,14 +556,16 @@ Scope {
         { id: "keepawake",  label: I18n.tr("Keep Awake"),    glyph: "coffee",     w: 1, h: 1 },
         { id: "darkmode",   label: I18n.tr("Dark Mode"),     glyph: "contrast",   w: 1, h: 1 },
         { id: "stagemanager", label: I18n.tr("Stage Manager"), glyph: "stagemanager", w: 1, h: 1 },
+        { id: "snap",       label: I18n.tr("Window Snap"),   glyph: "snap",         w: 1, h: 1 },
         { id: "mirror",     label: I18n.tr("Screen Mirroring"), glyph: "mirror", w: 1, h: 1 },
+        { id: "telemetry",  label: I18n.tr("System Monitor"), glyph: "telemetry",   w: 4, h: 1 },
         { id: "gaming",     label: I18n.tr("Game Mode"),     glyph: "gamepad",    w: 2, h: 1 },
         { id: "record",     label: I18n.tr("Screen Recording"), glyph: "record",  w: 2, h: 1 },
         { id: "nowplaying", label: I18n.tr("Now Playing"),   glyph: "note",       w: 2, h: 2 },
         { id: "display",    label: I18n.tr("Display"),       glyph: "sun",        w: 4, h: 1 },
         { id: "sound",      label: I18n.tr("Sound"),         glyph: "speaker",    w: 4, h: 1 }
     ]
-    readonly property var ccDefault: ["wifi", "nowplaying", "bluetooth", "airplane", "focus", "record", "nightshift", "keepawake", "stagemanager", "mirror", "display", "sound"]
+    readonly property var ccDefault: ["telemetry", "wifi", "nowplaying", "bluetooth", "airplane", "focus", "record", "nightshift", "keepawake", "stagemanager", "snap", "display", "sound"]
     function ccDef(id) {
         for (var i = 0; i < ccCatalog.length; i++) if (ccCatalog[i].id === id) return ccCatalog[i];
         return null;
@@ -1036,6 +1041,16 @@ Scope {
                 ctx.lineWidth = 1.5;
                 rrect(2.2, 3.0, 9.6, 7.6, 1.8); ctx.stroke();
                 rrect(6.2, 7.4, 9.6, 7.6, 1.8); ctx.fillStyle = color; ctx.fill();
+            } else if (k === "snap") {
+                ctx.lineWidth = 1.5;
+                rrect(2.0, 3.2, 14.0, 11.6, 2.0); ctx.stroke();
+                rrect(3.6, 4.8, 5.2, 8.4, 1.0); ctx.fillStyle = color; ctx.fill();
+                rrect(10.0, 4.8, 4.4, 3.8, 0.9); ctx.stroke();
+                rrect(10.0, 9.4, 4.4, 3.8, 0.9); ctx.stroke();
+            } else if (k === "telemetry") {
+                ctx.lineWidth = 1.6;
+                ctx.beginPath(); ctx.arc(5.0, 9.0, 3.2, 0, Math.PI * 2); ctx.stroke();
+                ctx.beginPath(); ctx.arc(13.0, 9.0, 3.2, 0, Math.PI * 2); ctx.stroke();
             } else if (k === "appstore") {
                 ctx.lineWidth = 2.3;
                 line(10.0, 2.56, 5.5, 11.56);                       // left leg
@@ -4334,11 +4349,28 @@ Scope {
                     root.ccControls = cm;
                 }
             }
+            if (!root.ccMigSnap) {
+                root.ccMigSnap = true;
+                var csn = root.ccControls.slice();
+                if (csn.indexOf("snap") < 0) {
+                    var ssi = csn.indexOf("stagemanager");
+                    csn.splice(ssi >= 0 ? ssi + 1 : csn.length, 0, "snap");
+                    root.ccControls = csn;
+                }
+            }
+            if (!root.ccMigTelemetry) {
+                root.ccMigTelemetry = true;
+                var ct = root.ccControls.slice();
+                if (ct.indexOf("telemetry") < 0) {
+                    ct.unshift("telemetry");
+                    root.ccControls = ct;
+                }
+            }
             root.settingsReady = true;
             inputApplyT.restart();
             if (root.barStyle === "liquid") root.startGlass();
         }
-        onLoadFailed: { root.ccMigRec = true; root.ccMigMirror = true; root.settingsReady = true; if (root.barStyle === "liquid") root.startGlass(); }
+        onLoadFailed: { root.ccMigRec = true; root.ccMigMirror = true; root.ccMigSnap = true; root.ccMigTelemetry = true; root.settingsReady = true; if (root.barStyle === "liquid") root.startGlass(); }
     }
 
     // ═════════════ LIQUID GLASS BACKEND (same pipeline as macdock) ═════════════
@@ -8839,7 +8871,9 @@ Scope {
                         case "keepawake": return cAwake;
                         case "darkmode": return cDark;
                         case "stagemanager": return cStageManager;
+                        case "snap": return cSnap;
                         case "mirror": return cMirror;
+                        case "telemetry": return cTelemetry;
                         case "nowplaying": return cNowPlaying;
                         case "display": return cDisplay;
                         case "sound": return cSound;
@@ -9065,6 +9099,82 @@ Scope {
                                 plain: true
                                 t: ccPal; gx: ccg; anchors.centerIn: parent
                                 kind: "stagemanager"; on: root.stageManager
+                            }
+                        }
+                    }
+                    Component {
+                        id: cSnap
+                        CCTile {
+                            id: tlSnap
+                            clickable: true
+                            on: root.windowSnap
+                            onClicked: root.windowSnap = !root.windowSnap
+                            t: ccPal; gx: ccg
+                            CCBtn {
+                                plain: true
+                                t: ccPal; gx: ccg; anchors.centerIn: parent
+                                kind: "snap"; on: root.windowSnap
+                            }
+                        }
+                    }
+                    Component {
+                        id: cTelemetry
+                        CCTile {
+                            id: tlTel
+                            t: ccPal; gx: ccg
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 26
+                                Repeater {
+                                    model: [
+                                        { label: "CPU",  pct: root.cpuUsage,  ring: "#0A84FF" },
+                                        { label: "MEM",  pct: root.ramUsage,  ring: "#30D158" },
+                                        { label: "DISK", pct: root.diskUsage, ring: "#FF453A" }
+                                    ]
+                                    delegate: Item {
+                                        required property var modelData
+                                        width: 58; height: 54
+                                        Canvas {
+                                            id: ringCanvas
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            y: 2
+                                            width: 44; height: 44
+                                            property real val: Math.max(0, Math.min(100, modelData.pct)) / 100
+                                            property color ringColor: modelData.ring
+                                            onValChanged: requestPaint()
+                                            onPaint: {
+                                                var ctx = getContext("2d");
+                                                ctx.clearRect(0, 0, width, height);
+                                                var cx = width / 2, cy = height / 2, r = 18;
+                                                ctx.lineWidth = 4;
+                                                ctx.lineCap = "round";
+                                                ctx.strokeStyle = root.darkMode ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.12)";
+                                                ctx.beginPath();
+                                                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                                                ctx.stroke();
+                                                if (val > 0.005) {
+                                                    ctx.strokeStyle = ringColor;
+                                                    ctx.beginPath();
+                                                    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * val);
+                                                    ctx.stroke();
+                                                }
+                                            }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: modelData.pct + "%"
+                                                font.family: root.fontFamily; font.pixelSize: 10; font.weight: Font.DemiBold
+                                                color: ccPal.fg
+                                            }
+                                        }
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            anchors.bottom: parent.bottom
+                                            text: modelData.label
+                                            font.family: root.fontFamily; font.pixelSize: 9; font.weight: Font.Bold
+                                            color: ccPal.fg2
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
