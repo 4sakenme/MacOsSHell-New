@@ -27,7 +27,7 @@ using namespace Render::GL;
 
 namespace {
 
-constexpr float STAGE_ANIM_MS = 340.0f;
+constexpr float STAGE_ANIM_MS = 720.0f;
 constexpr float HOLD_MS       = 380.0f;
 
 // Critically-damped spring solver (stiffness = 300, damping = 28, mass = 1)
@@ -164,7 +164,7 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
         float ms = std::chrono::duration<float, std::milli>(Clock::now() - m_start).count();
         if (ms >= STAGE_ANIM_MS)
             return 1.0f;
-        return springEval(ms / 1000.0f);
+        return springEval((ms / STAGE_ANIM_MS) * 0.36f);
     }
 
     int  priority() const override { return 55; }
