@@ -319,7 +319,7 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
 
     s_switching = true;
 
-    // 1. Fly out current active group on THIS workspace into the exact clicked slot, then park
+    // 1. Park current active group on THIS workspace directly into its special:stage_N
     auto curIt = std::find_if(s_groups.begin(), s_groups.end(), [curActiveId, &wsKey](const SStageGroup& g) {
         return g.groupId == curActiveId && g.homeWs == wsKey;
     });
@@ -331,19 +331,14 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
                 continue;
             CStageRenderer::flushAndCancelFor(w);
             s_lastCenterGeo[reinterpret_cast<uintptr_t>(w.get())] = w->getFullWindowBoundingBox();
-            std::string special = outgoing.specialWs;
-            CStageRenderer::flyOutToStrip(w, slot, [special](PHLWINDOW win) {
-                if (!win || !win->mapped())
-                    return;
-                std::string a = std::format("0x{:x}", reinterpret_cast<uintptr_t>(win.get()));
-                dispatchCmd(
-                    std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", special, a),
-                    std::format("movetoworkspacesilent {},address:{}", special, a));
-            });
+            std::string a = addrOf(w);
+            dispatchCmd(
+                std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", outgoing.specialWs, a),
+                std::format("movetoworkspacesilent {},address:{}", outgoing.specialWs, a));
         }
     }
 
-    // 2. Unpark incoming group onto its home workspace, raise Z-order above outgoing, and glide in
+    // 2. Unpark incoming group onto its home workspace and raise Z-order
     unparkGroup(incoming, ws);
     PHLWINDOW primaryWin;
     for (const auto& wr : incoming.windows) {
@@ -358,10 +353,6 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
             std::format("hl.dsp.focus({{ window = \"address:{}\" }})", a),
             std::format("focuswindow address:{}", a));
         dispatchCmd("hl.dsp.window.bring_to_top()", "bringactivetotop");
-    }
-    for (const auto& wr : incoming.windows) {
-        if (auto w = wr.lock())
-            CStageRenderer::flyInFromStrip(w, slot);
     }
 
     s_activeGroupByWs[wsKey] = groupId;
@@ -473,7 +464,6 @@ bool CStageManager::groupIntoActive(const std::string& addrHex) {
         std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", wsName, a),
         std::format("movetoworkspacesilent {},address:{}", wsName, a));
 
-    CStageRenderer::flyInFromStrip(found, stripSlotFor(found->m_monitor.lock(), 0));
     pruneDead();
     broadcastGroups();
     return true;
@@ -504,23 +494,16 @@ void CStageManager::onWindowOpen(PHLWINDOW w) {
                 broadcastGroups();
                 return;
             }
-            // Different app -> center new app cleanly and fly out + park previous Stage
+            // Different app -> center new app cleanly and park previous Stage directly
             positionInStageArea(w, 0);
-            auto mon  = w->m_monitor.lock();
-            CBox slot = stripSlotFor(mon, 0);
             for (const auto& wr : curIt->windows) {
                 if (auto cw = wr.lock(); cw && cw != w) {
                     CStageRenderer::flushAndCancelFor(cw);
                     s_lastCenterGeo[reinterpret_cast<uintptr_t>(cw.get())] = cw->getFullWindowBoundingBox();
-                    std::string special = curIt->specialWs;
-                    CStageRenderer::flyOutToStrip(cw, slot, [special](PHLWINDOW win) {
-                        if (!win || !win->mapped())
-                            return;
-                        std::string a = std::format("0x{:x}", reinterpret_cast<uintptr_t>(win.get()));
-                        dispatchCmd(
-                            std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", special, a),
-                            std::format("movetoworkspacesilent {},address:{}", special, a));
-                    });
+                    std::string a = addrOf(cw);
+                    dispatchCmd(
+                        std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", curIt->specialWs, a),
+                        std::format("movetoworkspacesilent {},address:{}", curIt->specialWs, a));
                 }
             }
         }
@@ -663,14 +646,10 @@ void CStageManager::toggleDesktopReveal() {
         for (const auto& wr : actIt->windows) {
             if (auto w = wr.lock(); w && w->mapped()) {
                 CStageRenderer::flushAndCancelFor(w);
-                CStageRenderer::flyDesktopReveal(w, true, [](PHLWINDOW win) {
-                    if (!win || !win->mapped())
-                        return;
-                    std::string a = std::format("0x{:x}", reinterpret_cast<uintptr_t>(win.get()));
-                    dispatchCmd(
-                        std::format("hl.dsp.window.move({{ workspace = \"special:stage_desktop\", follow = false, window = \"address:{}\" }})", a),
-                        std::format("movetoworkspacesilent special:stage_desktop,address:{}", a));
-                });
+                std::string a = addrOf(w);
+                dispatchCmd(
+                    std::format("hl.dsp.window.move({{ workspace = \"special:stage_desktop\", follow = false, window = \"address:{}\" }})", a),
+                    std::format("movetoworkspacesilent special:stage_desktop,address:{}", a));
             }
         }
     } else {
