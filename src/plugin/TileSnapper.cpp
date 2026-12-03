@@ -217,8 +217,16 @@ void CTileSnapper::onMouseMove(const Vector2D& pos) {
     if (!s_enabled || !g_layoutManager || !g_layoutManager->dragController())
         return;
 
+    static Vector2D s_dragStartPos{};
+    static bool     s_wobblyActive = false;
+
     const auto& dc = g_layoutManager->dragController();
     if (dc->mode() != MBIND_MOVE || !dc->target()) {
+        if (s_wobblyActive) {
+            if (auto w = s_draggedWindow.lock())
+                CStageRenderer::endWobblyDrag(w);
+            s_wobblyActive = false;
+        }
         if (s_activePreview) {
             s_activePreview = false;
             if (auto m = s_previewMon.lock())
@@ -235,7 +243,8 @@ void CTileSnapper::onMouseMove(const Vector2D& pos) {
     uintptr_t key = reinterpret_cast<uintptr_t>(win.get());
     if (s_draggedWindow.lock() != win) {
         s_draggedWindow = win;
-        CStageRenderer::startWobblyDrag(win, pos);
+        s_dragStartPos  = pos;
+        s_wobblyActive  = false;
         if (s_preTileGeo.contains(key)) {
             // Dragged away from a snapped tile -> restore original floating size
             CBox orig = s_preTileGeo[key];
@@ -248,7 +257,10 @@ void CTileSnapper::onMouseMove(const Vector2D& pos) {
                             static_cast<int>(orig.w), static_cast<int>(orig.h), addr));
         }
     }
-    CStageRenderer::updateWobblyDrag(win, pos);
+    if (s_wobblyActive || std::hypot(pos.x - s_dragStartPos.x, pos.y - s_dragStartPos.y) >= 4.0) {
+        s_wobblyActive = true;
+        CStageRenderer::updateWobblyDrag(win, pos);
+    }
 
     auto mon = monitorAt(pos);
     std::string zone = detectZone(pos, mon);
