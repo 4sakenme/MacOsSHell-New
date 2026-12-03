@@ -141,8 +141,8 @@ Scope {
         root.activeWindowLeft = activeLeft;
         root.activeIpcObject = actObj;
 
-        // ── Auto-shove calculation: only tuck away when active window overlaps compact left strip (< 145px) ──
-        root.autoShove = (activeLeft < 145);
+        // ── Auto-shove calculation: only tuck away when active window overlaps left strip (< 164px) ──
+        root.autoShove = (activeLeft < 164);
 
         var vals = ToplevelManager.toplevels.values;
         var allWindows = [];
@@ -584,7 +584,7 @@ Scope {
                     var pt = clusterWrapper.mapToItem(win.contentItem, 0, 0);
                     var sx = (win.screen ? win.screen.x : 0) + pt.x;
                     var sy = (win.screen ? win.screen.y : 0) + pt.y;
-                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: 136, h: 86 });
+                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: 148, h: 96 });
                 } else if (typeof swapOverlay !== "undefined" && swapOverlay) {
                     swapOverlay.startSwap(clusterWrapper, subIdx);
                 } else {
@@ -663,22 +663,21 @@ Scope {
             // ── 3D Stage Cards Container ──
             Item {
                 id: stageContainer
-                width: 270
-                height: cardsColumn.implicitHeight + 40
+                width: 210
+                height: cardsColumn.implicitHeight
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: -10
 
                 // Slide in/out animation:
-                // When shoved: slides off-screen to x: -300
-                // When shown: smoothly settles at x: 12
-                x: win.stageShown ? 12 : -300
+                // When shoved: slides off-screen to x: -240
+                // When shown: smoothly settles at x: 16
+                x: win.stageShown ? 16 : -240
                 Behavior on x { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
 
                 Column {
                     id: cardsColumn
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 18
+                    spacing: 20
 
                     Repeater {
                         model: root.clusters
@@ -688,21 +687,21 @@ Scope {
                             required property var modelData
                             required property int index
 
-                            width: 156
-                            height: 98
+                            width: 168
+                            height: 106
                             z: isHovered ? 60 : (20 - index)
 
                             property int hoveredSubIndex: -1
                             readonly property bool isHovered: cardMouseArea.containsMouse
                             readonly property bool isTargetDrop: win.hoverTargetClusterId === clusterWrapper.modelData.id && win.draggingAddr !== ""
 
-                            // ── 3D Cluster Stack Item (3D Perspective Skew & Hover Fan-out) ──
+                            // ── 3D Cluster Stack Item (Subtle FOV=28deg, rotateY=15deg Tilt) ──
                             Item {
                                 id: stackContainer
-                                width: 136
-                                height: 86
+                                width: 148
+                                height: 96
 
-                                property real pK: 0.0016
+                                property real pK: 0.0007
 
                                 transform: [
                                     Matrix4x4 {
@@ -717,7 +716,7 @@ Scope {
                                         origin.x: 0
                                         origin.y: stackContainer.height / 2
                                         axis { x: 0; y: 1; z: 0 }
-                                        angle: -25
+                                        angle: -15
                                     },
                                     Translate {
                                         x: (clusterWrapper.isHovered ? 14 : 0) + (clusterWrapper.isTargetDrop ? 10 : 0)
@@ -756,8 +755,8 @@ Scope {
                                         scale: isThisSubHovered ? 1.05 : Math.pow(0.93, depth)
                                         Behavior on scale { NumberAnimation { duration: 160 } }
 
-                                        width: 136
-                                        height: 86
+                                        width: 148
+                                        height: 96
                                         opacity: (depth === 0 || isThisSubHovered) ? 1.0 : (depth === 1 ? (clusterWrapper.isHovered ? 0.94 : 0.84) : (clusterWrapper.isHovered ? 0.88 : 0.72))
                                         Behavior on opacity { NumberAnimation { duration: 180 } }
 
@@ -774,13 +773,20 @@ Scope {
                                             }
                                         }
 
-                                        // Lightweight 3D Drop Shadow (zero GPU blur FBO overhead)
+                                        // Multi-layered soft drop shadow (no GPU blur FBO overhead)
                                         Rectangle {
                                             anchors.fill: layerFrame
-                                            anchors.margins: -2
-                                            radius: layerFrame.radius + 2
-                                            color: Qt.rgba(0, 0, 0, 0.34)
-                                            transform: Translate { x: 6 + depth * 3; y: 8 + depth * 2 }
+                                            anchors.margins: -5
+                                            radius: layerFrame.radius + 5
+                                            color: Qt.rgba(0, 0, 0, 0.22)
+                                            transform: Translate { x: 6 + depth * 3; y: 10 + depth * 2 }
+                                        }
+                                        Rectangle {
+                                            anchors.fill: layerFrame
+                                            anchors.margins: -1
+                                            radius: layerFrame.radius + 1
+                                            color: Qt.rgba(0, 0, 0, 0.35)
+                                            transform: Translate { x: 4 + depth * 2; y: 6 + depth * 2 }
                                         }
 
                                         // Window Thumbnail Frame (opaque solid dark backing so wallpaper never bleeds through)

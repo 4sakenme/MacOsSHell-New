@@ -27,23 +27,22 @@ using namespace Render::GL;
 
 namespace {
 
-constexpr float STAGE_ANIM_MS = 680.0f;
+constexpr float STAGE_ANIM_MS = 340.0f;
 constexpr float HOLD_MS       = 380.0f;
 
-// Cubic-bezier(0.22, 1.0, 0.36, 1.0) — authentic macOS Stage Manager spring curve
-float macSpring(float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    float u = t;
-    for (int i = 0; i < 4; ++i) {
-        float inv = 1.0f - u;
-        float x   = 3.0f * inv * inv * u * 0.22f + 3.0f * inv * u * u * 0.36f + u * u * u;
-        float dx  = 3.0f * inv * inv * 0.22f + 6.0f * inv * u * (0.36f - 0.22f) + 3.0f * u * u * (1.0f - 0.36f);
-        if (std::abs(dx) < 1e-4f)
-            break;
-        u = std::clamp(u - (x - t) / dx, 0.0f, 1.0f);
-    }
-    float inv = 1.0f - u;
-    return 3.0f * inv * inv * u * 1.0f + 3.0f * inv * u * u * 1.0f + u * u * u;
+// Critically-damped spring solver (stiffness = 300, damping = 28, mass = 1)
+float springEval(float elapsedSec) {
+    if (elapsedSec <= 0.0f)
+        return 0.0f;
+    constexpr float k    = 300.0f;
+    constexpr float c    = 28.0f;
+    constexpr float m    = 1.0f;
+    const float     w0   = std::sqrt(k / m);
+    const float     zeta = c / (2.0f * std::sqrt(k * m));
+    const float     wd   = w0 * std::sqrt(std::max(0.0f, 1.0f - zeta * zeta));
+    const float     env  = std::exp(-zeta * w0 * elapsedSec);
+    const float     val  = 1.0f - env * (std::cos(wd * elapsedSec) + (zeta * w0 / std::max(wd, 1e-4f)) * std::sin(wd * elapsedSec));
+    return std::clamp(val, 0.0f, 1.0f);
 }
 
 const char* VERT_SRC = R"glsl(#version 300 es
@@ -82,8 +81,8 @@ void main() {
     // Normalized position inside dstBox [0..1]
     vec2 local = (monPx - u_dstBox.xy) / max(u_dstBox.zw, vec2(1.0));
 
-    // Apply authentic macOS 3D perspective foreshortening (left edge taller, right edge angled inward)
-    float persp = 1.0 - u_tilt * 0.22 * (local.x - 0.5);
+    // Subtle tele-perspective (FOV=28deg, rotateY=+15deg -> left edge ~10% taller than right edge)
+    float persp = 1.0 - u_tilt * 0.10 * (local.x - 0.5);
     float cy = 0.5 + (local.y - 0.5) / max(persp, 0.65);
 
     if (local.x < 0.0 || local.x > 1.0 || cy < 0.0 || cy > 1.0) {
@@ -97,9 +96,9 @@ void main() {
     vec2 p = (vec2(local.x, cy) - cardCenter) * u_dstBox.zw;
     float d = roundedBoxSDF(p, halfSize, u_radius);
 
-    // Soft ambient shadow outside card edge
+    // Soft ambient shadow outside card edge (rgba(0,0,0,0.55), offset ~6,10)
     if (d > 1.0) {
-        float shadow = exp(-max(d - 1.0, 0.0) * 0.14) * 0.45 * u_alpha * u_tilt;
+        float shadow = exp(-max(d - 1.0, 0.0) * 0.11) * 0.55 * u_alpha * u_tilt;
         fragColor = vec4(0.0, 0.0, 0.0, shadow);
         return;
     }
@@ -163,7 +162,9 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
 
     float progress() const {
         float ms = std::chrono::duration<float, std::milli>(Clock::now() - m_start).count();
-        return macSpring(ms / STAGE_ANIM_MS);
+        if (ms >= STAGE_ANIM_MS)
+            return 1.0f;
+        return springEval(ms / 1000.0f);
     }
 
     int  priority() const override { return 55; }
@@ -248,9 +249,9 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
             if (m_holding) {
                 alphaOut = 0.0f;
             } else if (m_flyingOut) {
-                alphaOut = k > 0.94f ? std::max(0.0f, 1.0f - (k - 0.94f) / 0.06f) : 1.0f;
+                alphaOut = k > 0.95f ? std::max(0.0f, 1.0f - (k - 0.95f) / 0.05f) : 1.0f;
             } else {
-                alphaOut = std::min(1.0f, p / 0.06f);
+                alphaOut = std::min(1.0f, p / 0.05f);
             }
         }
 
