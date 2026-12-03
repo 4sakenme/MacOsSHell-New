@@ -57,6 +57,9 @@ Scope {
                 } catch (e) {}
             }
         }
+        onExited: function (code) {
+            if (code !== 0) root.nativePluginActive = false;
+        }
     }
     property bool alwaysShow: false           // true = stay visible when screen isn't crowded
     property bool forceReveal: false          // true = force open panel (e.g. via gesture or IPC)
@@ -310,7 +313,12 @@ Scope {
         interval: 1500
         repeat: true
         running: root.enabled
-        onTriggered: root.updateWindows()
+        onTriggered: {
+            if (!root.nativePluginActive && probeNativeStage) {
+                probeNativeStage.running = true;
+            }
+            root.updateWindows();
+        }
     }
 
     Connections {

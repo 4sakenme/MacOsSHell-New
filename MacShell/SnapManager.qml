@@ -34,6 +34,13 @@ Scope {
         running: true
         onExited: function (code) { root.nativePluginActive = (code === 0); }
     }
+    Timer {
+        id: probeNativeRetry
+        interval: 2000
+        repeat: true
+        running: root.enabled && !root.nativePluginActive
+        onTriggered: probeNative.running = true
+    }
     readonly property color accentColor: (hub && hub.bar && hub.bar.accent) ? hub.bar.accent : "#0A84FF"
     readonly property bool darkMode: (hub && hub.dock && hub.dock.darkMode !== undefined) ? hub.dock.darkMode : true
 
