@@ -1,0 +1,94 @@
+#include "IpcServer.hpp"
+#include "StageManager.hpp"
+#include "StageRenderer.hpp"
+#include "TileSnapper.hpp"
+
+#include <hyprland/src/plugins/PluginAPI.hpp>
+#include <memory>
+#include <string>
+
+inline HANDLE PHANDLE = nullptr;
+
+namespace {
+std::unique_ptr<MacNux::CIpcServer> g_ipc;
+
+std::string handleIpcCommand(const std::string& line) {
+    if (line == "toggle_stage_manager") {
+        MacNux::CStageManager::toggle();
+        return MacNux::CStageManager::stateJson();
+    }
+    if (line.starts_with("set_stage_manager ")) {
+        bool en = (line.substr(18) == "1" || line.substr(18) == "true");
+        MacNux::CStageManager::setEnabled(en);
+        return MacNux::CStageManager::stateJson();
+    }
+    if (line == "toggle_tile_snapper") {
+        MacNux::CTileSnapper::toggle();
+        return std::string("{\"ok\":true,\"tileSnapper\":") + (MacNux::CTileSnapper::isEnabled() ? "true}" : "false}");
+    }
+    if (line.starts_with("set_tile_snapper ")) {
+        bool en = (line.substr(17) == "1" || line.substr(17) == "true");
+        MacNux::CTileSnapper::setEnabled(en);
+        return std::string("{\"ok\":true,\"tileSnapper\":") + (MacNux::CTileSnapper::isEnabled() ? "true}" : "false}");
+    }
+    if (line.starts_with("activate_group ")) {
+        int gid = 0;
+        try { gid = std::stoi(line.substr(15)); } catch (...) {}
+        bool ok = MacNux::CStageManager::activateGroup(gid);
+        return ok ? "{\"ok\":true}" : "{\"ok\":false}";
+    }
+    if (line.starts_with("group_into_active ")) {
+        bool ok = MacNux::CStageManager::groupIntoActive(line.substr(18));
+        return ok ? "{\"ok\":true}" : "{\"ok\":false}";
+    }
+    if (line.starts_with("snap ")) {
+        bool ok = MacNux::CTileSnapper::snapActive(line.substr(5));
+        return ok ? "{\"ok\":true}" : "{\"ok\":false}";
+    }
+    if (line == "get_state") {
+        return MacNux::CStageManager::stateJson();
+    }
+    return "{\"ok\":false,\"error\":\"unknown_command\"}";
+}
+} // namespace
+
+APICALL EXPORT std::string PLUGIN_API_VERSION() {
+    return HYPRLAND_API_VERSION;
+}
+
+APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+    PHANDLE = handle;
+
+    g_ipc = std::make_unique<MacNux::CIpcServer>();
+    g_ipc->start("/tmp/macnux_stage.sock", handleIpcCommand);
+
+    MacNux::CStageRenderer::init();
+    MacNux::CStageManager::init(g_ipc.get());
+    MacNux::CTileSnapper::init();
+
+    HyprlandAPI::addDispatcherV2(PHANDLE, "macnux:stage_toggle", [](std::string) {
+        MacNux::CStageManager::toggle();
+        return SDispatchResult{};
+    });
+    HyprlandAPI::addDispatcherV2(PHANDLE, "macnux:snap", [](std::string arg) {
+        MacNux::CTileSnapper::snapActive(arg);
+        return SDispatchResult{};
+    });
+
+    return {
+        "macnux-stage",
+        "Native C++ Stage Manager, GPU 3D Fly Animations & Zero-Latency Tile Snapper for MacNux",
+        "MacNux",
+        "1.0.0"
+    };
+}
+
+APICALL EXPORT void PLUGIN_EXIT() {
+    MacNux::CTileSnapper::shutdown();
+    MacNux::CStageManager::shutdown();
+    MacNux::CStageRenderer::shutdown();
+    if (g_ipc) {
+        g_ipc->stop();
+        g_ipc.reset();
+    }
+}

@@ -1,0 +1,25 @@
+#pragma once
+
+#include <functional>
+#include <hyprland/src/defines.hpp>
+#include <hyprland/src/desktop/DesktopTypes.hpp>
+
+namespace MacNux {
+
+class CStageRenderer {
+  public:
+    static void init();
+    static void shutdown();
+
+    // Animate window flying from center stage into left-strip slot (280ms macSpring),
+    // then invoke onComplete (e.g. park into special:stage_N).
+    static void flyOutToStrip(PHLWINDOW window, const CBox& stripSlotGlobal, std::function<void(PHLWINDOW)> onComplete);
+
+    // Animate window flying from left-strip slot to center stage (280ms macSpring).
+    static void flyInFromStrip(PHLWINDOW window, const CBox& stripSlotGlobal);
+
+    // Immediately detach any active stage transformer on a window.
+    static void cancelFor(PHLWINDOW window);
+};
+
+} // namespace MacNux

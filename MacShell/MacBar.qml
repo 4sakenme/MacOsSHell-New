@@ -9093,7 +9093,10 @@ Scope {
                             id: tlStage
                             clickable: true
                             on: root.stageManager
-                            onClicked: root.stageManager = !root.stageManager
+                            onClicked: {
+                                root.stageManager = !root.stageManager;
+                                Quickshell.execDetached(["python3", Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", ""), "set_stage_manager", root.stageManager ? "1" : "0"]);
+                            }
                             t: ccPal; gx: ccg
                             CCBtn {
                                 plain: true
@@ -9108,7 +9111,10 @@ Scope {
                             id: tlSnap
                             clickable: true
                             on: root.windowSnap
-                            onClicked: root.windowSnap = !root.windowSnap
+                            onClicked: {
+                                root.windowSnap = !root.windowSnap;
+                                Quickshell.execDetached(["python3", Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", ""), "set_tile_snapper", root.windowSnap ? "1" : "0"]);
+                            }
                             t: ccPal; gx: ccg
                             CCBtn {
                                 plain: true

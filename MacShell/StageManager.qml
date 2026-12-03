@@ -22,6 +22,34 @@ Scope {
 
     property var hub: null
     property bool enabled: (hub && hub.bar) ? hub.bar.stageManager : true
+    property bool nativePluginActive: false
+    property var  pluginGroupsMap: ({}) // addr -> groupId
+    readonly property string stageIpcScript: Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", "")
+
+    Process {
+        id: probeNativeStage
+        command: ["python3", root.stageIpcScript, "get_state"]
+        running: root.enabled
+        stdout: SplitParser {
+            onRead: function (line) {
+                if (!line || !line.trim()) return;
+                try {
+                    var st = JSON.parse(line);
+                    if (st && st.groups) {
+                        root.nativePluginActive = true;
+                        var m = {};
+                        for (var i = 0; i < st.groups.length; i++) {
+                            var g = st.groups[i];
+                            for (var j = 0; j < (g.windows || []).length; j++) {
+                                m[root.normAddr(g.windows[j])] = g.groupId;
+                            }
+                        }
+                        root.pluginGroupsMap = m;
+                    }
+                } catch (e) {}
+            }
+        }
+    }
     property bool alwaysShow: false           // true = stay visible when screen isn't crowded
     property bool forceReveal: false          // true = force open panel (e.g. via gesture or IPC)
     property real activeWindowLeft: 9999
@@ -120,12 +148,14 @@ Scope {
 
             var addr = "";
             var ws = 1;
+            var wsName = "";
             if (hit) {
                 addr = root.normAddr(hit.address);
-                if (hit.workspace && hit.workspace.id > 0) ws = hit.workspace.id;
-                else if (hit.lastIpcObject && hit.lastIpcObject.workspace && hit.lastIpcObject.workspace.id > 0) ws = hit.lastIpcObject.workspace.id;
+                if (hit.workspace && hit.workspace.id !== 0) ws = hit.workspace.id;
+                else if (hit.lastIpcObject && hit.lastIpcObject.workspace && hit.lastIpcObject.workspace.id !== 0) ws = hit.lastIpcObject.workspace.id;
+                wsName = (hit.workspace && hit.workspace.name) ? hit.workspace.name : ((hit.lastIpcObject && hit.lastIpcObject.workspace) ? (hit.lastIpcObject.workspace.name || "") : "");
                 var o = hit.lastIpcObject || {};
-                if (ws === -98 || o.hidden || o.mapped === false) continue;
+                if (ws === -98 || wsName === "special:minimized" || o.hidden || o.mapped === false) continue;
             }
 
             if (addr !== "" && seenAddr[addr]) continue;
@@ -155,9 +185,10 @@ Scope {
             var hAddr = root.normAddr(ht.address);
             if (hAddr === "" || seenAddr[hAddr]) continue;
 
-            var hWs = (ht.workspace && ht.workspace.id > 0) ? ht.workspace.id : 1;
+            var hWs = (ht.workspace && ht.workspace.id !== 0) ? ht.workspace.id : 1;
             var ho = ht.lastIpcObject || {};
-            if (hWs === -98 || ho.hidden || ho.mapped === false) continue;
+            var hWsName = (ht.workspace && ht.workspace.name) ? ht.workspace.name : (ho.workspace ? (ho.workspace.name || "") : "");
+            if (hWs === -98 || hWsName === "special:minimized" || ho.hidden || ho.mapped === false) continue;
 
             var hClass = ht.appId || ho.class || "";
             if (hClass === "org.quickshell" || hClass === "quickshell") continue;
@@ -186,6 +217,9 @@ Scope {
         for (var n = 0; n < allWindows.length; n++) {
             var winObj = allWindows[n];
             var gid = root.customGroups[winObj.address];
+            if (!gid && root.nativePluginActive && root.pluginGroupsMap[winObj.address] !== undefined) {
+                gid = "pg_" + root.pluginGroupsMap[winObj.address];
+            }
             if (!gid) {
                 gid = "ws_" + winObj.workspace;
             }
@@ -290,8 +324,12 @@ Scope {
     }
 
     onEnabledChanged: {
-        if (enabled) updateWindows();
-        else clusters = [];
+        if (enabled) {
+            if (probeNativeStage) probeNativeStage.running = true;
+            updateWindows();
+        } else {
+            clusters = [];
+        }
     }
 
     Component.onCompleted: updateWindows()
@@ -372,6 +410,15 @@ Scope {
             ? cluster.windows[specificIdx]
             : cluster.windows[0];
         if (!tWin) return;
+        if (root.nativePluginActive) {
+            var pgId = root.pluginGroupsMap[root.normAddr(tWin.address)];
+            if (pgId !== undefined) {
+                Quickshell.execDetached(["python3", root.stageIpcScript, "activate_group", String(pgId)]);
+                root.activeAddress = root.normAddr(targetAddr);
+                if (probeNativeStage) probeNativeStage.running = true;
+                return;
+            }
+        }
         var targetAddr = String(tWin.address || "").replace(/^0x/, "");
         var targetWs = tWin.workspace || 1;
 
@@ -415,6 +462,13 @@ Scope {
             ? cluster.windows[specificIdx]
             : cluster.windows[0];
         if (!tWin || !tWin.address) return;
+
+        if (!tWin) return;
+        if (root.nativePluginActive) {
+            Quickshell.execDetached(["python3", root.stageIpcScript, "group_into_active", root.normAddr(tWin.address)]);
+            if (probeNativeStage) probeNativeStage.running = true;
+            return;
+        }
 
         var activeWs = (root.activeIpcObject && root.activeIpcObject.workspace && root.activeIpcObject.workspace.id > 0)
             ? root.activeIpcObject.workspace.id
@@ -465,7 +519,9 @@ Scope {
             property bool isDraggingProxyVisible: false
 
             function triggerSwap(clusterWrapper, subIdx) {
-                if (typeof swapOverlay !== "undefined" && swapOverlay) {
+                if (root.nativePluginActive) {
+                    root.activateCluster(clusterWrapper.modelData, subIdx);
+                } else if (typeof swapOverlay !== "undefined" && swapOverlay) {
                     swapOverlay.startSwap(clusterWrapper, subIdx);
                 } else {
                     root.activateCluster(clusterWrapper.modelData, subIdx);
@@ -1078,6 +1134,15 @@ Scope {
                         ? cluster.windows[specificIdx]
                         : cluster.windows[0];
                     if (!tWin) return;
+        if (root.nativePluginActive) {
+            var pgId = root.pluginGroupsMap[root.normAddr(tWin.address)];
+            if (pgId !== undefined) {
+                Quickshell.execDetached(["python3", root.stageIpcScript, "activate_group", String(pgId)]);
+                root.activeAddress = root.normAddr(targetAddr);
+                if (probeNativeStage) probeNativeStage.running = true;
+                return;
+            }
+        }
 
                     incomingClusterObj = cluster;
                     incomingWin = tWin;

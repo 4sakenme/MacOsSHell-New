@@ -1,0 +1,395 @@
+#include "StageRenderer.hpp"
+
+#include <GLES3/gl32.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <hyprland/src/Compositor.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
+#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
+#include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
+#include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/render/OpenGL.hpp>
+#include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/render/Shader.hpp>
+#include <hyprland/src/render/transformer/Transformer.hpp>
+#include <hyprland/src/render/transformer/TransformerList.hpp>
+#include <memory>
+#include <vector>
+
+namespace MacNux {
+
+using Clock = std::chrono::steady_clock;
+using namespace Render::GL;
+
+namespace {
+
+constexpr float STAGE_ANIM_MS = 280.0f;
+
+// Cubic-bezier(0.22, 1.0, 0.36, 1.0) — crisp macOS Stage Manager spring curve
+float macSpring(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    // Fast Newton-Raphson solve for x(u) = t on (0.22, 1.0, 0.36, 1.0)
+    float u = t;
+    for (int i = 0; i < 4; ++i) {
+        float inv = 1.0f - u;
+        float x   = 3.0f * inv * inv * u * 0.22f + 3.0f * inv * u * u * 0.36f + u * u * u;
+        float dx  = 3.0f * inv * inv * 0.22f + 6.0f * inv * u * (0.36f - 0.22f) + 3.0f * u * u * (1.0f - 0.36f);
+        if (std::abs(dx) < 1e-4f)
+            break;
+        u = std::clamp(u - (x - t) / dx, 0.0f, 1.0f);
+    }
+    float inv = 1.0f - u;
+    return 3.0f * inv * inv * u * 1.0f + 3.0f * inv * u * u * 1.0f + u * u * u;
+}
+
+const char* VERT_SRC = R"glsl(#version 300 es
+precision highp float;
+layout(location = 0) in vec2 pos;
+layout(location = 1) in vec2 texcoord;
+uniform mat3 proj;
+out vec2 v_uv;
+void main() {
+    gl_Position = vec4((proj * vec3(pos, 1.0)).xy, 0.0, 1.0);
+    v_uv = texcoord;
+}
+)glsl";
+
+const char* FRAG_SRC = R"glsl(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D tex;
+uniform vec4 u_outBox;   // canvas x,y,w,h in monitor pixels
+uniform vec4 u_inBox;    // input texture box x,y,w,h in monitor pixels
+uniform vec4 u_dstBox;   // interpolated card rect in monitor pixels
+uniform float u_tilt;    // 0..1 tilt factor (rotateY perspective foreshortening)
+uniform float u_alpha;   // opacity
+uniform float u_radius;  // corner radius in pixels
+out vec4 fragColor;
+
+float roundedBoxSDF(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+void main() {
+    // Pixel position in monitor space
+    vec2 monPx = u_outBox.xy + vec2(v_uv.x, 1.0 - v_uv.y) * u_outBox.zw;
+
+    // Normalized position inside dstBox [0..1]
+    vec2 local = (monPx - u_dstBox.xy) / max(u_dstBox.zw, vec2(1.0));
+
+    // Apply subtle 3D perspective foreshortening (left edge taller, right edge slightly shorter when tilted toward center)
+    float persp = 1.0 + u_tilt * 0.14 * (local.x - 0.5);
+    float cy = 0.5 + (local.y - 0.5) / max(persp, 0.65);
+
+    if (local.x < 0.0 || local.x > 1.0 || cy < 0.0 || cy > 1.0) {
+        fragColor = vec4(0.0);
+        return;
+    }
+
+    // Rounded corners SDF
+    vec2 cardCenter = vec2(0.5, 0.5);
+    vec2 halfSize = u_dstBox.zw * 0.5;
+    vec2 p = (vec2(local.x, cy) - cardCenter) * u_dstBox.zw;
+    float d = roundedBoxSDF(p, halfSize, u_radius);
+    float aa = 1.0 - smoothstep(-1.0, 1.0, d);
+    if (aa <= 0.001) {
+        fragColor = vec4(0.0);
+        return;
+    }
+
+    // Sample window framebuffer
+    vec2 srcPx = u_inBox.xy + vec2(local.x, cy) * u_inBox.zw;
+    vec2 texUv = (srcPx - u_inBox.xy) / max(u_inBox.zw, vec2(1.0));
+    texUv.y = 1.0 - texUv.y;
+    vec4 c = texture(tex, texUv);
+    c *= aa * u_alpha;
+    fragColor = c;
+}
+)glsl";
+
+SP<CShader> s_shader;
+GLint       s_uOutBox = -1, s_uInBox = -1, s_uDstBox = -1, s_uTilt = -1, s_uAlpha = -1, s_uRadius = -1;
+bool        s_shaderAttempted = false;
+
+void ensureShader() {
+    if (s_shaderAttempted)
+        return;
+    s_shaderAttempted = true;
+    auto sh           = makeShared<CShader>();
+    if (!sh->createProgram(VERT_SRC, FRAG_SRC, true, true))
+        return;
+    s_shader  = sh;
+    s_uOutBox = glGetUniformLocation(sh->program(), "u_outBox");
+    s_uInBox  = glGetUniformLocation(sh->program(), "u_inBox");
+    s_uDstBox = glGetUniformLocation(sh->program(), "u_dstBox");
+    s_uTilt   = glGetUniformLocation(sh->program(), "u_tilt");
+    s_uAlpha  = glGetUniformLocation(sh->program(), "u_alpha");
+    s_uRadius = glGetUniformLocation(sh->program(), "u_radius");
+}
+
+GLuint fbId(const SP<Render::IFramebuffer>& fb) {
+    auto* glfb = dynamic_cast<Render::GL::CGLFramebuffer*>(fb.get());
+    return glfb ? glfb->getFBID() : 0;
+}
+
+class CStageFlyTransformer : public Render::IWindowTransformer {
+  public:
+    CStageFlyTransformer(PHLWINDOWREF win, bool flyingOut, const CBox& stripSlotGlobal)
+        : m_window(win), m_flyingOut(flyingOut), m_stripSlot(stripSlotGlobal), m_start(Clock::now()) {}
+
+    void restart(bool flyingOut, const CBox& stripSlotGlobal) {
+        m_flyingOut = flyingOut;
+        m_stripSlot = stripSlotGlobal;
+        m_start     = Clock::now();
+        m_detached  = false;
+    }
+
+    float progress() const {
+        float ms = std::chrono::duration<float, std::milli>(Clock::now() - m_start).count();
+        return macSpring(ms / STAGE_ANIM_MS);
+    }
+
+    int  priority() const override { return 55; }
+    bool active() const override { return !m_detached; }
+    bool blocksDirectScanout() const override { return true; }
+
+    CBox coveredGlobal(const PHLMONITOR& mon) const {
+        CBox cur = m_lastBox.empty() ? m_stripSlot : m_lastBox;
+        CBox out = cur.copy();
+        out.x = std::min(cur.x, m_stripSlot.x);
+        out.y = std::min(cur.y, m_stripSlot.y);
+        double r = std::max(cur.x + cur.w, m_stripSlot.x + m_stripSlot.w);
+        double b = std::max(cur.y + cur.h, m_stripSlot.y + m_stripSlot.h);
+        out.w    = r - out.x;
+        out.h    = b - out.y;
+        if (mon)
+            out.expand(24.0);
+        return out;
+    }
+
+    CBox transformedExtents(const CBox& currentBox) const override {
+        const auto w = m_window.lock();
+        if (!w)
+            return currentBox;
+        const auto mon = w->m_monitor.lock();
+        if (!mon)
+            return currentBox;
+        CBox localSlot = m_stripSlot.copy().translate(-mon->m_position);
+        CBox out       = currentBox.copy();
+        out.x          = std::min(currentBox.x, localSlot.x);
+        out.y          = std::min(currentBox.y, localSlot.y);
+        double r       = std::max(currentBox.x + currentBox.w, localSlot.x + localSlot.w);
+        double b       = std::max(currentBox.y + currentBox.h, localSlot.y + localSlot.h);
+        out.w          = r - out.x;
+        out.h          = b - out.y;
+        return out.expand(20.0);
+    }
+
+    Render::SWindowTransformBuffer transform(Render::CRenderContext& ctx, const Render::SWindowTransformBuffer& in,
+                                             const Render::SWindowTransformContext& context) override {
+        ensureShader();
+        const auto mon = context.monitor.lock();
+        if (!in.framebuffer || !in.framebuffer->getTexture() || !mon || !s_shader)
+            return in;
+
+        m_lastBox = context.currentBox.copy().translate(mon->m_position);
+
+        const float scale  = mon->m_scale;
+        const CBox  canvas = Render::pixelBoxForLogical(context.outputBox.copy().expand(1.0 / scale), scale);
+        if (canvas.empty())
+            return in;
+
+        const auto out = g_pHyprRenderer->getWorkBuffer(ctx, canvas.size());
+        if (!out || out == in.framebuffer)
+            return {.framebuffer = in.framebuffer, .box = in.box, .success = false};
+
+        const float p = progress();
+        const float k = m_flyingOut ? p : (1.0f - p); // 0 = center, 1 = strip slot
+
+        const CBox fullPx = context.currentBox.copy().scale(scale);
+        const CBox slotPx = m_stripSlot.copy().translate(-mon->m_position).scale(scale);
+
+        CBox dstPx;
+        dstPx.x = fullPx.x + (slotPx.x - fullPx.x) * k;
+        dstPx.y = fullPx.y + (slotPx.y - fullPx.y) * k;
+        dstPx.w = fullPx.w + (slotPx.w - fullPx.w) * k;
+        dstPx.h = fullPx.h + (slotPx.h - fullPx.h) * k;
+
+        const Vector2D texSize = in.framebuffer->getTexture()->m_size;
+        static constexpr std::array<float, 9> FULLSCREEN_PROJ = {
+            2.0f, 0.0f, 0.0f,
+            0.0f, 2.0f, 0.0f,
+           -1.0f,-1.0f, 1.0f,
+        };
+
+        Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+        auto                                 state = ctx.saveDrawState();
+
+        g_pHyprRenderer->blend(false);
+        g_pHyprOpenGL->setCapStatus(GL_SCISSOR_TEST, false);
+        if (glIsEnabled(GL_SCISSOR_TEST))
+            glDisable(GL_SCISSOR_TEST);
+        if (glIsEnabled(GL_STENCIL_TEST))
+            glDisable(GL_STENCIL_TEST);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, fbId(out));
+        g_pHyprOpenGL->setViewport(0, 0, static_cast<int>(canvas.w), static_cast<int>(canvas.h));
+
+        auto sh = g_pHyprOpenGL->useShader(s_shader);
+        sh->setUniformMatrix3fv(SHADER_PROJ, 1, GL_FALSE, FULLSCREEN_PROJ);
+        sh->setUniformInt(SHADER_TEX, 0);
+        glUniform4f(s_uOutBox, static_cast<float>(canvas.x), static_cast<float>(canvas.y), static_cast<float>(canvas.w), static_cast<float>(canvas.h));
+        glUniform4f(s_uInBox, static_cast<float>(in.box.x), static_cast<float>(in.box.y), static_cast<float>(texSize.x), static_cast<float>(texSize.y));
+        glUniform4f(s_uDstBox, static_cast<float>(dstPx.x), static_cast<float>(dstPx.y), static_cast<float>(dstPx.w), static_cast<float>(dstPx.h));
+        glUniform1f(s_uTilt, k);
+        glUniform1f(s_uAlpha, m_flyingOut ? (1.0f - 0.15f * k) : (0.85f + 0.15f * (1.0f - k)));
+        glUniform1f(s_uRadius, (14.0f + 4.0f * k) * scale);
+
+        g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
+        in.framebuffer->getTexture()->bind();
+        glBindVertexArray(sh->getUniformLocation(SHADER_SHADER_VAO));
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindVertexArray(0);
+        g_pHyprRenderer->blend(true);
+
+        return {.framebuffer = out, .box = canvas, .success = true};
+    }
+
+    PHLWINDOWREF m_window;
+    bool         m_flyingOut = true;
+    CBox         m_stripSlot;
+    CBox         m_lastBox;
+    Clock::time_point m_start;
+    bool         m_detached = false;
+};
+
+struct SStageAnim {
+    PHLWINDOWREF                   window;
+    CStageFlyTransformer*          transformer = nullptr;
+    bool                           flyingOut   = false;
+    SP<CEventLoopTimer>            timer;
+    std::function<void(PHLWINDOW)> onComplete;
+};
+
+std::vector<SStageAnim> s_anims;
+SP<CEventLoopTimer>     s_tickTimer;
+
+void armTick() {
+    if (s_anims.empty() || !g_pEventLoopManager)
+        return;
+    if (!s_tickTimer) {
+        s_tickTimer = makeShared<CEventLoopTimer>(std::chrono::milliseconds(8), [](SP<CEventLoopTimer> t, void*) {
+            for (const auto& a : s_anims) {
+                if (auto w = a.window.lock()) {
+                    if (auto mon = w->m_monitor.lock())
+                        g_pHyprRenderer->damageBox(a.transformer->coveredGlobal(mon));
+                }
+            }
+            if (!s_anims.empty())
+                t->updateTimeout(std::chrono::milliseconds(8));
+        }, nullptr);
+        g_pEventLoopManager->addTimer(s_tickTimer);
+    } else {
+        s_tickTimer->updateTimeout(std::chrono::milliseconds(8));
+    }
+}
+
+void finishAnim(CStageFlyTransformer* raw) {
+    auto it = std::find_if(s_anims.begin(), s_anims.end(), [raw](const SStageAnim& a) { return a.transformer == raw; });
+    if (it == s_anims.end())
+        return;
+
+    auto win = it->window.lock();
+    auto cb  = std::move(it->onComplete);
+    if (raw)
+        raw->m_detached = true;
+    if (win) {
+        g_pHyprRenderer->damageWindow(win);
+        if (auto mon = win->m_monitor.lock())
+            g_pHyprRenderer->damageMonitor(mon);
+    }
+    s_anims.erase(it);
+    if (win && cb)
+        cb(win);
+}
+
+void startAnim(const PHLWINDOW& win, bool flyingOut, const CBox& stripSlotGlobal, std::function<void(PHLWINDOW)> onComplete) {
+    if (!win || !g_pEventLoopManager)
+        return;
+
+    // Cancel any existing stage anim on this window
+    CStageRenderer::cancelFor(win);
+
+    auto& transformers = win->effects().transformers();
+    auto* raw          = transformers->emplace<CStageFlyTransformer>(PHLWINDOWREF{win}, flyingOut, stripSlotGlobal);
+    raw->m_lastBox     = win->getFullWindowBoundingBox();
+
+    SStageAnim anim;
+    anim.window      = win;
+    anim.transformer = raw;
+    anim.flyingOut   = flyingOut;
+    anim.onComplete  = std::move(onComplete);
+    anim.timer       = makeShared<CEventLoopTimer>(std::chrono::milliseconds(static_cast<int>(STAGE_ANIM_MS) + 16),
+                                                   [raw](SP<CEventLoopTimer>, void*) { finishAnim(raw); }, nullptr);
+    g_pEventLoopManager->addTimer(anim.timer);
+    s_anims.emplace_back(std::move(anim));
+
+    if (auto mon = win->m_monitor.lock())
+        g_pHyprRenderer->damageBox(raw->coveredGlobal(mon));
+    armTick();
+}
+
+} // namespace
+
+void CStageRenderer::init() {
+    ensureShader();
+}
+
+void CStageRenderer::shutdown() {
+    for (auto& a : s_anims) {
+        if (a.transformer)
+            a.transformer->m_detached = true;
+        if (auto w = a.window.lock())
+            g_pHyprRenderer->damageWindow(w);
+        if (a.timer)
+            a.timer->cancel();
+    }
+    s_anims.clear();
+    if (s_tickTimer) {
+        s_tickTimer->cancel();
+        s_tickTimer.reset();
+    }
+    s_shader.reset();
+    s_shaderAttempted = false;
+}
+
+void CStageRenderer::flyOutToStrip(PHLWINDOW window, const CBox& stripSlotGlobal, std::function<void(PHLWINDOW)> onComplete) {
+    startAnim(window, true, stripSlotGlobal, std::move(onComplete));
+}
+
+void CStageRenderer::flyInFromStrip(PHLWINDOW window, const CBox& stripSlotGlobal) {
+    startAnim(window, false, stripSlotGlobal, nullptr);
+}
+
+void CStageRenderer::cancelFor(PHLWINDOW window) {
+    if (!window)
+        return;
+    for (auto it = s_anims.begin(); it != s_anims.end();) {
+        if (it->window.lock() == window) {
+            if (it->transformer)
+                it->transformer->m_detached = true;
+            g_pHyprRenderer->damageWindow(window);
+            if (it->timer)
+                it->timer->cancel();
+            it = s_anims.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+} // namespace MacNux

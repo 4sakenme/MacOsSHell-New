@@ -25,6 +25,15 @@ Scope {
     property real previewH: 0
 
     readonly property string daemonScript: Qt.resolvedUrl("scripts/snap_daemon.py").toString().replace("file://", "")
+    readonly property string stageIpcScript: Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", "")
+    property bool nativePluginActive: false
+
+    Process {
+        id: probeNative
+        command: ["test", "-S", "/tmp/macnux_stage.sock"]
+        running: true
+        onExited: function (code) { root.nativePluginActive = (code === 0); }
+    }
     readonly property color accentColor: (hub && hub.bar && hub.bar.accent) ? hub.bar.accent : "#0A84FF"
     readonly property bool darkMode: (hub && hub.dock && hub.dock.darkMode !== undefined) ? hub.dock.darkMode : true
 
@@ -38,7 +47,7 @@ Scope {
     Process {
         id: snapDaemon
         command: ["python3", "-u", root.daemonScript]
-        running: root.enabled
+        running: root.enabled && !root.nativePluginActive
 
         stdout: SplitParser {
             onRead: function (line) {
@@ -66,11 +75,18 @@ Scope {
         target: "snap"
         function apply(zone: string) {
             if (!zone) return;
-            Quickshell.execDetached(["python3", root.daemonScript, "snap", zone]);
+            if (root.nativePluginActive) {
+                Quickshell.execDetached(["python3", root.stageIpcScript, "snap", zone]);
+            } else {
+                Quickshell.execDetached(["python3", root.daemonScript, "snap", zone]);
+            }
         }
         function toggle() {
             if (root.hub && root.hub.bar) {
                 root.hub.bar.windowSnap = !root.hub.bar.windowSnap;
+                if (root.nativePluginActive) {
+                    Quickshell.execDetached(["python3", root.stageIpcScript, "set_tile_snapper", root.hub.bar.windowSnap ? "1" : "0"]);
+                }
             }
         }
     }
