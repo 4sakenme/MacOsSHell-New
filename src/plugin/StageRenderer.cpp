@@ -76,8 +76,8 @@ float roundedBoxSDF(vec2 p, vec2 b, float r) {
 }
 
 void main() {
-    // Pixel position in monitor space
-    vec2 monPx = u_outBox.xy + vec2(v_uv.x, 1.0 - v_uv.y) * u_outBox.zw;
+    // Pixel position in monitor space (top-down matching Hyprland Shaders.hpp)
+    vec2 monPx = u_outBox.xy + v_uv * u_outBox.zw;
 
     // Normalized position inside dstBox [0..1]
     vec2 local = (monPx - u_dstBox.xy) / max(u_dstBox.zw, vec2(1.0));
@@ -105,7 +105,6 @@ void main() {
     // Sample window framebuffer
     vec2 srcPx = u_inBox.xy + vec2(local.x, cy) * u_inBox.zw;
     vec2 texUv = (srcPx - u_inBox.xy) / max(u_inBox.zw, vec2(1.0));
-    texUv.y = 1.0 - texUv.y;
     vec4 c = texture(tex, texUv);
     c *= aa * u_alpha;
     fragColor = c;

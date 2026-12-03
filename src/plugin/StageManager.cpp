@@ -192,9 +192,19 @@ bool CStageManager::isManagedWindow(const PHLWINDOW& w) {
     const auto cls = lowercase(w->metadata().appID());
     if (cls == "org.quickshell" || cls == "quickshell" || cls.empty())
         return false;
+    if (cls.find("xdg-desktop-portal") != std::string::npos || cls.find("portal") != std::string::npos ||
+        cls.find("polkit") != std::string::npos || cls.find("pinentry") != std::string::npos ||
+        cls == "zenity" || cls == "kdialog" || cls.find("gcr-prompter") != std::string::npos ||
+        cls == "nm-connection-editor" || cls.find("filechooser") != std::string::npos)
+        return false;
     if (cls.find("robloxstudio") != std::string::npos) {
         const auto title = w->metadata().title();
         if (title.empty() || title == "RobloxStudio")
+            return false;
+    }
+    if (w->isFloating()) {
+        CBox sb = w->getWindowMainSurfaceBox();
+        if (sb.w > 0 && sb.w < 460.0 && sb.h > 0 && sb.h < 340.0)
             return false;
     }
     if (w->m_workspace && w->m_workspace->addressableName() == "special:minimized")
@@ -496,6 +506,17 @@ void CStageManager::onWindowClose(PHLWINDOW w) {
             auto rep = std::find_if(s_groups.begin(), s_groups.end(), [&wsKey](const SStageGroup& g) { return g.homeWs == wsKey; });
             if (rep != s_groups.end()) {
                 it->second = rep->groupId;
+                auto ws    = findWorkspaceByName(wsKey);
+                unparkGroup(*rep, ws);
+                if (!rep->windows.empty()) {
+                    if (auto rw = rep->windows.front().lock()) {
+                        std::string a = addrOf(rw);
+                        dispatchCmd(
+                            std::format("hl.dsp.focus({{ window = \"address:{}\" }})", a),
+                            std::format("focuswindow address:{}", a));
+                        dispatchCmd("hl.dsp.window.bring_to_top()", "bringactivetotop");
+                    }
+                }
                 ++it;
             } else {
                 it = s_activeGroupByWs.erase(it);
