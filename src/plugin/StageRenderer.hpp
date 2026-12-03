@@ -20,6 +20,9 @@ class CStageRenderer {
 
     // Immediately detach any active stage transformer on a window.
     static void cancelFor(PHLWINDOW window);
+
+    // Detach any active stage transformer and immediately execute its pending onComplete callback.
+    static void flushAndCancelFor(PHLWINDOW window);
 };
 
 } // namespace MacNux

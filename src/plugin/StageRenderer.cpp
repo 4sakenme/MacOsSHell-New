@@ -396,4 +396,27 @@ void CStageRenderer::cancelFor(PHLWINDOW window) {
     }
 }
 
+void CStageRenderer::flushAndCancelFor(PHLWINDOW window) {
+    if (!window)
+        return;
+    std::vector<std::function<void(PHLWINDOW)>> pending;
+    for (auto it = s_anims.begin(); it != s_anims.end();) {
+        if (it->window.lock() == window) {
+            if (it->transformer)
+                it->transformer->m_detached = true;
+            window->effects().transformers()->removeInactive();
+            g_pHyprRenderer->damageWindow(window);
+            if (it->timer)
+                it->timer->cancel();
+            if (it->onComplete)
+                pending.push_back(std::move(it->onComplete));
+            it = s_anims.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto& cb : pending)
+        cb(window);
+}
+
 } // namespace MacNux
