@@ -795,7 +795,6 @@ Scope {
                                             anchors.fill: parent
                                             radius: 10
                                             color: "#1B1B1F"
-                                            clip: true
                                             border.width: (clusterWrapper.isTargetDrop || deckLayer.isThisSubHovered) ? 2 : 1
                                             border.color: clusterWrapper.isTargetDrop ? "#38bdf8" : (deckLayer.isThisSubHovered ? "#38bdf8" : (clusterWrapper.isHovered ? "#60ffffff" : "#30ffffff"))
                                             Behavior on border.color { ColorAnimation { duration: 180 } }
@@ -859,15 +858,6 @@ Scope {
                                                 }
                                             }
 
-                                            // Soft top sheen
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: parent.radius
-                                                gradient: Gradient {
-                                                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.14) }
-                                                    GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.0) }
-                                                }
-                                            }
                                         }
                                     }
                                 }
