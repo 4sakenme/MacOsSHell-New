@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <hyprland/src/Compositor.hpp>
+#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
@@ -513,6 +514,35 @@ void armWobblyTick() {
 std::vector<SStageAnim> s_anims;
 SP<CEventLoopTimer>     s_tickTimer;
 
+void suppressBlurShadow(const PHLWINDOW& win) {
+    if (!win || !win->m_ruleApplicator)
+        return;
+    win->m_ruleApplicator->noBlur().set(true, Desktop::Types::PRIORITY_SET_PROP);
+    win->m_ruleApplicator->noShadow().set(true, Desktop::Types::PRIORITY_SET_PROP);
+}
+
+void restoreBlurShadow(const PHLWINDOW& win) {
+    if (!win || !win->m_ruleApplicator)
+        return;
+    win->m_ruleApplicator->noBlur().unset(Desktop::Types::PRIORITY_SET_PROP);
+    win->m_ruleApplicator->noShadow().unset(Desktop::Types::PRIORITY_SET_PROP);
+}
+
+void cancelWobblyFor(const PHLWINDOW& win) {
+    if (!win)
+        return;
+    for (auto it = s_wobbly.begin(); it != s_wobbly.end();) {
+        if (it->window.lock() == win) {
+            if (it->transformer)
+                it->transformer->m_detached = true;
+            win->effects().transformers()->removeInactive();
+            it = s_wobbly.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void armTick() {
     if (s_anims.empty() || !g_pEventLoopManager)
         return;
@@ -546,23 +576,18 @@ void finishAnim(CStageFlyTransformer* raw) {
         return;
     }
 
-    if (it->flyingOut && !it->holding) {
-        it->holding = true;
-        if (raw)
-            raw->m_holding = true;
+    if (it->flyingOut) {
         win->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(0.0f);
         auto cb = std::move(it->onComplete);
         it->onComplete = nullptr;
         if (cb)
             cb(win);
-        if (it->timer)
-            it->timer->updateTimeout(std::chrono::milliseconds(static_cast<int>(HOLD_MS)));
-        return;
     }
 
     if (raw)
         raw->m_detached = true;
     win->effects().transformers()->removeInactive();
+    restoreBlurShadow(win);
     if (!it->flyingOut)
         win->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
     g_pHyprRenderer->damageWindow(win);
@@ -577,8 +602,10 @@ void startAnim(const PHLWINDOW& win, bool flyingOut, const CBox& stripSlotGlobal
     if (!win || !g_pEventLoopManager)
         return;
 
-    // Cancel any existing stage anim on this window
+    // Cancel any existing stage anim or wobbly drag on this window
     CStageRenderer::cancelFor(win);
+    cancelWobblyFor(win);
+    suppressBlurShadow(win);
     if (!flyingOut)
         win->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
 
@@ -613,6 +640,7 @@ void CStageRenderer::shutdown() {
             a.transformer->m_detached = true;
         if (auto w = a.window.lock()) {
             w->effects().transformers()->removeInactive();
+            restoreBlurShadow(w);
             g_pHyprRenderer->damageWindow(w);
         }
         if (a.timer) {
@@ -666,6 +694,8 @@ void CStageRenderer::flyDesktopReveal(PHLWINDOW window, bool hiding, std::functi
 void CStageRenderer::cancelFor(PHLWINDOW window) {
     if (!window)
         return;
+    cancelWobblyFor(window);
+    restoreBlurShadow(window);
     for (auto it = s_anims.begin(); it != s_anims.end();) {
         if (it->window.lock() == window) {
             if (it->transformer)
@@ -687,6 +717,8 @@ void CStageRenderer::cancelFor(PHLWINDOW window) {
 void CStageRenderer::flushAndCancelFor(PHLWINDOW window) {
     if (!window)
         return;
+    cancelWobblyFor(window);
+    restoreBlurShadow(window);
     std::vector<std::function<void(PHLWINDOW)>> pending;
     for (auto it = s_anims.begin(); it != s_anims.end();) {
         if (it->window.lock() == window) {
