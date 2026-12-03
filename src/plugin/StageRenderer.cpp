@@ -27,24 +27,23 @@ using namespace Render::GL;
 
 namespace {
 
-constexpr float STAGE_ANIM_MS = 460.0f;
+constexpr float STAGE_ANIM_MS = 620.0f;
 constexpr float HOLD_MS       = 380.0f;
 
-// Cubic-bezier(0.16, 1.0, 0.30, 1.0) — slow, silky macOS Stage Manager deceleration
+// Cubic-bezier(0.20, 0.96, 0.28, 1.0) — lush, silky macOS Stage Manager deceleration
 float macSpring(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
-    // Fast Newton-Raphson solve for x(u) = t on (0.16, 1.0, 0.30, 1.0)
     float u = t;
     for (int i = 0; i < 4; ++i) {
         float inv = 1.0f - u;
-        float x   = 3.0f * inv * inv * u * 0.16f + 3.0f * inv * u * u * 0.30f + u * u * u;
-        float dx  = 3.0f * inv * inv * 0.16f + 6.0f * inv * u * (0.30f - 0.16f) + 3.0f * u * u * (1.0f - 0.30f);
+        float x   = 3.0f * inv * inv * u * 0.20f + 3.0f * inv * u * u * 0.28f + u * u * u;
+        float dx  = 3.0f * inv * inv * 0.20f + 6.0f * inv * u * (0.28f - 0.20f) + 3.0f * u * u * (1.0f - 0.28f);
         if (std::abs(dx) < 1e-4f)
             break;
         u = std::clamp(u - (x - t) / dx, 0.0f, 1.0f);
     }
     float inv = 1.0f - u;
-    return 3.0f * inv * inv * u * 1.0f + 3.0f * inv * u * u * 1.0f + u * u * u;
+    return 3.0f * inv * inv * u * 0.96f + 3.0f * inv * u * u * 1.0f + u * u * u;
 }
 
 const char* VERT_SRC = R"glsl(#version 300 es
@@ -215,8 +214,12 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
         const CBox fullPx = context.currentBox.copy().scale(scale);
         const CBox slotPx = m_stripSlot.copy().translate(-mon->m_position).scale(scale);
 
+        // Subtle parabolic arc separation so outgoing and incoming windows don't collide head-on
+        const float arc    = std::sin(p * 3.14159265f);
+        const double arcDx = (m_flyingOut ? -28.0 : 28.0) * arc * scale;
+
         CBox dstPx;
-        dstPx.x = fullPx.x + (slotPx.x - fullPx.x) * k;
+        dstPx.x = fullPx.x + (slotPx.x - fullPx.x) * k + arcDx;
         dstPx.y = fullPx.y + (slotPx.y - fullPx.y) * k;
         dstPx.w = fullPx.w + (slotPx.w - fullPx.w) * k;
         dstPx.h = fullPx.h + (slotPx.h - fullPx.h) * k;

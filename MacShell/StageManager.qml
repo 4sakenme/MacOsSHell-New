@@ -141,8 +141,8 @@ Scope {
         root.activeWindowLeft = activeLeft;
         root.activeIpcObject = actObj;
 
-        // ── Auto-shove calculation: hide when active window is closer than 290px to the left edge ──
-        root.autoShove = (activeLeft < 290);
+        // ── Auto-shove calculation: only tuck away when active window actually overlaps left strip (< 165px) ──
+        root.autoShove = (activeLeft < 165);
 
         var vals = ToplevelManager.toplevels.values;
         var allWindows = [];
@@ -553,9 +553,21 @@ Scope {
             visible: root.enabled && root.clusters.length > 0
 
             property bool isRevealed: false
-            readonly property bool isAutoShoved: root.autoShove && !isRevealed
-            readonly property bool stageShown: !isAutoShoved && (root.forceReveal || isRevealed || !root.autoShove || (root.alwaysShow && root.activeWindowLeft > 320))
+            property bool swapPinHold: false
+            readonly property bool isAutoShoved: root.autoShove && !isRevealed && !swapPinHold
+            readonly property bool stageShown: !isAutoShoved && (root.forceReveal || isRevealed || swapPinHold || !root.autoShove || (root.alwaysShow && root.activeWindowLeft > 320))
             property int hoveredCardsCount: 0
+
+            Timer {
+                id: swapPinTimer
+                interval: 1200
+                onTriggered: {
+                    win.swapPinHold = false;
+                    if (win.hoveredCardsCount === 0 && !panelHover.hovered && !edgeHover.hovered) {
+                        hideTimer.restart();
+                    }
+                }
+            }
 
             // Drag and drop state across clusters
             property string draggingAddr: ""
@@ -564,6 +576,10 @@ Scope {
             property bool isDraggingProxyVisible: false
 
             function triggerSwap(clusterWrapper, subIdx) {
+                win.isRevealed = true;
+                win.swapPinHold = true;
+                swapPinTimer.restart();
+                hideTimer.stop();
                 if (root.nativePluginActive) {
                     var pt = clusterWrapper.mapToItem(win.contentItem, 8, 8);
                     var sx = (win.screen ? win.screen.x : 0) + pt.x;
@@ -579,9 +595,9 @@ Scope {
             // ── Hide Timer: smooth delay before auto-tucking away ──
             Timer {
                 id: hideTimer
-                interval: 400
+                interval: 800
                 onTriggered: {
-                    if (win.hoveredCardsCount === 0 && !panelHover.hovered && !edgeHover.hovered && !win.draggingAddr) {
+                    if (win.hoveredCardsCount === 0 && !panelHover.hovered && !edgeHover.hovered && !win.draggingAddr && !win.swapPinHold) {
                         win.isRevealed = false;
                     }
                 }
