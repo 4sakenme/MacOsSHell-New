@@ -207,6 +207,7 @@ Scope {
     property color accent: "#0A84FF"     // menu highlight (macOS blue)
     // Dock icon tint: every icon is re-coloured with one colour (works with any icon pack)
     property bool iconTint: false
+    property string iconGlassMode: "default"    // "default" | "dark" | "clear" | "tinted"
     property string iconTintColor: "#0a84ff"
     property real iconTintStrength: 1.0
     readonly property var tintChoices: [
@@ -2784,14 +2785,28 @@ Scope {
                     t: pal
                     SRow {
                         t: pal
+                        title: I18n.tr("Icon Style")
+                        subtitle: I18n.tr("macOS Tahoe Liquid Glass icon appearance")
+                        SSegmented {
+                            t: pal; model: ["Default", "Dark", "Clear", "Tinted"]; segWidth: 66
+                            current: root.iconGlassMode === "dark" ? 1 : (root.iconGlassMode === "clear" ? 2 : (root.iconGlassMode === "tinted" ? 3 : 0))
+                            onPicked: i => {
+                                var modes = ["default", "dark", "clear", "tinted"];
+                                root.iconGlassMode = modes[i] || "default";
+                                if (root.iconGlassMode === "tinted") root.iconTint = true;
+                            }
+                        }
+                    }
+                    SRow {
+                        t: pal
                         title: I18n.tr("Tint Dock icons")
                         subtitle: I18n.tr("Re-colours every icon with one colour. Works with any icon pack.")
-                        SSwitch { t: pal; checked: root.iconTint; onToggled: v => root.iconTint = v }
+                        SSwitch { t: pal; checked: root.iconTint; onToggled: v => { root.iconTint = v; if (!v && root.iconGlassMode === "tinted") root.iconGlassMode = "default"; } }
                     }
                     SRow {
                         t: pal
                         title: I18n.tr("Colour")
-                        opacity: root.iconTint ? 1 : 0.45
+                        opacity: (root.iconTint || root.iconGlassMode === "tinted") ? 1 : 0.45
                         Row {
                             spacing: 6
                             Repeater {
@@ -2802,7 +2817,7 @@ Scope {
                                     color: modelData.c
                                     border.width: String(root.iconTintColor).toLowerCase() === modelData.c ? 2 : 1
                                     border.color: String(root.iconTintColor).toLowerCase() === modelData.c ? pal.text : pal.cardBorder
-                                    MouseArea { anchors.fill: parent; enabled: root.iconTint; onClicked: root.iconTintColor = parent.modelData.c }
+                                    MouseArea { anchors.fill: parent; enabled: root.iconTint || root.iconGlassMode === "tinted"; onClicked: root.iconTintColor = parent.modelData.c }
                                 }
                             }
                             Rectangle {
@@ -2816,7 +2831,7 @@ Scope {
                                     verticalAlignment: TextInput.AlignVCenter
                                     clip: true
                                     selectByMouse: true
-                                    enabled: root.iconTint
+                                    enabled: root.iconTint || root.iconGlassMode === "tinted"
                                     maximumLength: 7
                                     color: pal.text
                                     selectionColor: pal.accent
@@ -2832,15 +2847,27 @@ Scope {
                         t: pal
                         title: I18n.tr("Strength")
                         subtitle: I18n.tr("Lower values keep some of the original icon colours")
-                        opacity: root.iconTint ? 1 : 0.45
+                        opacity: (root.iconTint || root.iconGlassMode === "tinted") ? 1 : 0.45
                         SSlider {
                             t: pal
-                            enabled: root.iconTint
+                            enabled: root.iconTint || root.iconGlassMode === "tinted"
                             from: 0.1; to: 1.0; stepSize: 0.05
                             value: root.iconTintStrength
                             leftLabel: I18n.tr("Subtle"); rightLabel: I18n.tr("Full")
                             resetValue: 1.0
                             onMoved: v => root.iconTintStrength = Math.round(v * 100) / 100
+                        }
+                    }
+                    SRow {
+                        t: pal
+                        title: I18n.tr("WidgetWall Gallery")
+                        subtitle: I18n.tr("Add Pomodoro, Calculator, System Stats, Countdown & Sticky Notes")
+                        SButton {
+                            t: pal; text: I18n.tr("Open Gallery")
+                            onClicked: {
+                                prefsWindow.visible = false;
+                                Quickshell.execDetached(["qs", "-c", "MacShell", "ipc", "call", "widgetwall", "gallery"]);
+                            }
                         }
                     }
                 }
@@ -4961,7 +4988,7 @@ Scope {
         iconSize = 52; magnification = 1.7; magnificationEnabled = true;
         spacing = 6; margin = 6; cornerRadius = 18;
         darkMode = true; appearanceMode = "dark"; glassOpacity = 0.42; glassBlur = 5; glassLiquid = 1.0; dockStyle = "blur"; accent = "#0a84ff"; fontFamily = "Open Runde";
-        iconTint = false; iconTintColor = "#0a84ff"; iconTintStrength = 1.0;
+        iconTint = false; iconGlassMode = "default"; iconTintColor = "#0a84ff"; iconTintStrength = 1.0;
         hideMode = "smart"; hideDelay = 450; monitor = "";
         showTrash = true; showLabels = true; showIndicators = true; bounceOnLaunch = true; showThumbs = true; windowCapture = true; glassLive = true;
     }
@@ -4969,7 +4996,7 @@ Scope {
     // ── settings persistence (~/.config/macdock/settings.json) ──
     readonly property string settingsSig: [dockEnabled, settingsEnabled, desktopIcons, desktopIconSize, iconSize, magnification, magnificationEnabled, spacing, margin,
         cornerRadius, darkMode, appearanceMode, glassOpacity, glassBlur, glassLiquid, dockStyle, wallpaperPath, String(accent), fontFamily, hideMode, hideDelay, monitor,
-        showTrash, showLabels, showIndicators, bounceOnLaunch, showThumbs, windowCapture, glassLive, iconTint, iconTintColor, iconTintStrength].join("|")
+        showTrash, showLabels, showIndicators, bounceOnLaunch, showThumbs, windowCapture, glassLive, iconTint, iconGlassMode, iconTintColor, iconTintStrength].join("|")
     property bool settingsReady: false
     onSettingsSigChanged: if (settingsReady) saveTimer.restart()
     onShowTrashChanged: { rebuild(); if (showTrash) trashCheck(); }
@@ -4986,7 +5013,7 @@ Scope {
             hideMode: hideMode, hideDelay: hideDelay, monitor: monitor,
             showTrash: showTrash, showLabels: showLabels, showIndicators: showIndicators,
             bounceOnLaunch: bounceOnLaunch, showThumbs: showThumbs, windowCapture: windowCapture, glassLive: glassLive,
-            iconTint: iconTint, iconTintColor: iconTintColor, iconTintStrength: iconTintStrength
+            iconTint: iconTint, iconGlassMode: iconGlassMode, iconTintColor: iconTintColor, iconTintStrength: iconTintStrength
         };
         settingsStore.setText(JSON.stringify(o, null, 2));
     }
@@ -4995,7 +5022,7 @@ Scope {
         if (!o || typeof o !== "object") return;
         var keys = ["dockEnabled", "settingsEnabled", "desktopIcons", "desktopIconSize", "iconSize", "magnification", "magnificationEnabled", "spacing", "margin", "cornerRadius",
                     "darkMode", "appearanceMode", "glassOpacity", "dockStyle", "wallpaperPath", "glassDebug", "glassRim", "glassGrain", "glassLiquid", "glassBlur", "accent", "fontFamily", "hideMode", "hideDelay", "monitor",
-                    "showTrash", "showLabels", "showIndicators", "bounceOnLaunch", "showThumbs", "windowCapture", "glassLive", "iconTint", "iconTintColor", "iconTintStrength"];
+                    "showTrash", "showLabels", "showIndicators", "bounceOnLaunch", "showThumbs", "windowCapture", "glassLive", "iconTint", "iconGlassMode", "iconTintColor", "iconTintStrength"];
         for (var i = 0; i < keys.length; i++) {
             if (o[keys[i]] === undefined) continue;
             try { root[keys[i]] = o[keys[i]]; } catch (err) { }
@@ -6637,6 +6664,40 @@ Scope {
                                     mipmap: true
                                     asynchronous: true
                                 }
+                                // Liquid Glass squircle backdrop (macOS 26 Tahoe Dark / Clear / Tinted)
+                                Rectangle {
+                                    visible: !cell.isSep && !cell.thumbReady && root.iconGlassMode !== "default"
+                                    anchors.fill: img
+                                    radius: Math.round(width * 0.24)
+                                    property color tc: root.iconTintColor
+                                    color: root.iconGlassMode === "dark"
+                                        ? Qt.rgba(0.06, 0.065, 0.09, 0.86)
+                                        : (root.iconGlassMode === "clear"
+                                            ? Qt.rgba(0.85, 0.90, 0.98, 0.22)
+                                            : Qt.rgba(tc.r * 0.32, tc.g * 0.32, tc.b * 0.32, 0.72))
+                                    border.width: 1
+                                    border.color: root.iconGlassMode === "dark"
+                                        ? Qt.rgba(1, 1, 1, 0.22)
+                                        : (root.iconGlassMode === "clear"
+                                            ? Qt.rgba(1, 1, 1, 0.42)
+                                            : Qt.rgba(tc.r, tc.g, tc.b, 0.65))
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.margins: 1
+                                        height: Math.round(parent.height * 0.45)
+                                        radius: parent.radius
+                                        gradient: Gradient {
+                                            GradientStop {
+                                                position: 0.0
+                                                color: root.iconGlassMode === "clear" ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(1, 1, 1, 0.16)
+                                            }
+                                            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
+                                        }
+                                    }
+                                }
                                 MultiEffect {
                                     visible: !cell.isSep && !cell.thumbReady
                                     source: img
@@ -6646,12 +6707,18 @@ Scope {
                                     shadowOpacity: 0.32
                                     shadowBlur: 0.55
                                     shadowVerticalOffset: 3
-                                    // icon tint: desaturate, then colourise (no shader build needed)
-                                    saturation: root.iconTint ? -0.75 * root.iconTintStrength : 0.0
-                                    colorization: root.iconTint ? 1.0 * root.iconTintStrength : 0.0
-                                    brightness: (ma.pressed ? -0.3 : 0.0) + (root.iconTint ? 0.14 * root.iconTintStrength : 0.0)
-                                    contrast: root.iconTint ? 0.04 * root.iconTintStrength : 0.0
-                                    colorizationColor: root.iconTintColor
+                                    saturation: root.iconGlassMode === "clear" ? -0.95
+                                        : ((root.iconGlassMode === "tinted" || root.iconTint) ? -0.80 * root.iconTintStrength
+                                        : (root.iconGlassMode === "dark" ? 0.05 : 0.0))
+                                    colorization: root.iconGlassMode === "clear" ? 0.15
+                                        : ((root.iconGlassMode === "tinted" || root.iconTint) ? 0.95 * root.iconTintStrength : 0.0)
+                                    brightness: (ma.pressed ? -0.3 : 0.0)
+                                        + (root.iconGlassMode === "clear" ? 0.20
+                                        : ((root.iconGlassMode === "tinted" || root.iconTint) ? 0.14 * root.iconTintStrength : 0.0))
+                                    contrast: root.iconGlassMode === "clear" ? 0.12
+                                        : ((root.iconGlassMode === "tinted" || root.iconTint) ? 0.04 * root.iconTintStrength
+                                        : (root.iconGlassMode === "dark" ? 0.08 : 0.0))
+                                    colorizationColor: root.iconGlassMode === "clear" ? "#FFFFFF" : root.iconTintColor
                                 }
 
                                 // ── window thumbnail (same box as the icon, so magnification just works) ──

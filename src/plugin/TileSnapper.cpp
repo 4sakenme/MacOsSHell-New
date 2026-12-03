@@ -65,6 +65,11 @@ void CTileSnapper::init() {
     s_renderListener = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& ev) {
         if (!s_enabled || !s_activePreview || ev.stage != RENDER_POST_WINDOWS || !ev.monitor || !ev.context)
             return;
+        if (!g_layoutManager || !g_layoutManager->dragController() || g_layoutManager->dragController()->mode() != MBIND_MOVE) {
+            s_activePreview = false;
+            s_previewZone.clear();
+            return;
+        }
         if (s_previewMon.lock() != ev.monitor)
             return;
 
@@ -262,6 +267,8 @@ void CTileSnapper::onMouseMove(const Vector2D& pos) {
         s_activePreview = false;
         s_previewZone.clear();
         g_pHyprRenderer->damageBox(s_previewBox);
+        if (auto m = s_previewMon.lock())
+            g_pHyprRenderer->damageMonitor(m);
     }
 }
 
@@ -282,6 +289,8 @@ void CTileSnapper::onMouseButton(uint32_t state) {
         s_activePreview = false;
         s_previewZone.clear();
         g_pHyprRenderer->damageBox(s_previewBox);
+        if (auto m = s_previewMon.lock())
+            g_pHyprRenderer->damageMonitor(m);
     }
     if (win)
         CStageRenderer::endWobblyDrag(win);

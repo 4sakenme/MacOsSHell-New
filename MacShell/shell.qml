@@ -23,6 +23,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import "modules"
 import "ai"
+import "widgets"
 import "CaptureGate.js" as CaptureGate
 
 ShellRoot {
@@ -441,6 +442,7 @@ ShellRoot {
     // Keep the desktop layer below widgets; desktop placement also reserves each widget's live footprint.
     Desktop { id: desktopIcons; hub: sharedHub }
     MacWidgets { id: macWidgets; hub: sharedHub }
+    WidgetWallSuite { id: widgetWallSuite; hub: sharedHub }
     // The Settings toggle governs the app; a manual components.json override wins when present.
     ClockApp { id: clockApp; hub: sharedHub; appEnabled: clockApp.manualOverride ? clockApp.manualVal : macBar.clockAppEnabled }
     AboutApp { id: aboutApp; hub: sharedHub }
@@ -518,6 +520,14 @@ ShellRoot {
         function close() { spotlightAiBar.close(); }
         function toggle() { spotlightAiBar.toggle(); }
         function search(query: string) { spotlightAiBar.openWithQuery(query); }
+    }
+
+    IpcHandler {
+        target: "widgetwall"
+        function gallery() { widgetWallSuite.openGallery(); }
+        function toggle() { widgetWallSuite.toggleGallery(); }
+        function close() { widgetWallSuite.closeGallery(); }
+        function add(kind: string) { widgetWallSuite.addWidget(kind); }
     }
 
     // reopen settings even when both the Dock and the Menu Bar are disabled:
