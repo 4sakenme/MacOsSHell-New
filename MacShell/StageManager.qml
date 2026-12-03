@@ -25,6 +25,7 @@ Scope {
     property bool nativePluginActive: false
     property string currentWsName: ""
     property var  pluginGroupsMap: ({}) // addr -> groupId
+    property var  pluginGroupOrder: ({}) // groupId -> slot index
     property var  pluginAllowedAddrs: ({}) // addr -> true (for current workspace only)
     readonly property string stageIpcScript: Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", "")
 
@@ -41,9 +42,11 @@ Scope {
                         root.nativePluginActive = true;
                         root.currentWsName = String(st.currentWs || "");
                         var m = {};
+                        var ord = {};
                         var allowed = {};
                         for (var i = 0; i < st.groups.length; i++) {
                             var g = st.groups[i];
+                            ord[String(g.groupId)] = i;
                             for (var j = 0; j < (g.windows || []).length; j++) {
                                 var na = root.normAddr(g.windows[j]);
                                 m[na] = g.groupId;
@@ -51,6 +54,7 @@ Scope {
                             }
                         }
                         root.pluginGroupsMap = m;
+                        root.pluginGroupOrder = ord;
                         root.pluginAllowedAddrs = allowed;
                         root.updateWindows();
                     }
@@ -292,6 +296,21 @@ Scope {
             cl.appsLabel = names.join(" & ");
             cl.name = cl.appsLabel;
             resultClusters.push(cl);
+        }
+
+        if (root.nativePluginActive) {
+            resultClusters.sort(function (a, b) {
+                var oa = 9999, ob = 9999;
+                if (a.windows && a.windows.length > 0) {
+                    var ga = root.pluginGroupsMap[a.windows[0].address];
+                    if (ga !== undefined && root.pluginGroupOrder[String(ga)] !== undefined) oa = root.pluginGroupOrder[String(ga)];
+                }
+                if (b.windows && b.windows.length > 0) {
+                    var gb = root.pluginGroupsMap[b.windows[0].address];
+                    if (gb !== undefined && root.pluginGroupOrder[String(gb)] !== undefined) ob = root.pluginGroupOrder[String(gb)];
+                }
+                return oa - ob;
+            });
         }
 
         var sigParts = [];
@@ -546,10 +565,10 @@ Scope {
 
             function triggerSwap(clusterWrapper, subIdx) {
                 if (root.nativePluginActive) {
-                    var pt = clusterWrapper.mapToItem(win.contentItem, 0, 0);
+                    var pt = clusterWrapper.mapToItem(win.contentItem, 8, 8);
                     var sx = (win.screen ? win.screen.x : 0) + pt.x;
                     var sy = (win.screen ? win.screen.y : 0) + pt.y;
-                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: clusterWrapper.width, h: 154 });
+                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: 220, h: 138 });
                 } else if (typeof swapOverlay !== "undefined" && swapOverlay) {
                     swapOverlay.startSwap(clusterWrapper, subIdx);
                 } else {

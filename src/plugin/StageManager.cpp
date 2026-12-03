@@ -323,9 +323,12 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
 
     s_activeGroupByWs[wsKey] = groupId;
 
+    auto curIt2 = std::find_if(s_groups.begin(), s_groups.end(), [curActiveId, &wsKey](const SStageGroup& g) {
+        return g.groupId == curActiveId && g.homeWs == wsKey;
+    });
     auto it = std::find_if(s_groups.begin(), s_groups.end(), [groupId](const SStageGroup& g) { return g.groupId == groupId; });
-    if (it != s_groups.end() && it != s_groups.begin())
-        std::rotate(s_groups.begin(), it, it + 1);
+    if (curIt2 != s_groups.end() && it != s_groups.end() && curIt2 != it)
+        std::iter_swap(curIt2, it);
 
     s_switching = false;
     updateAutoHide();
