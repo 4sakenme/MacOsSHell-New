@@ -182,25 +182,16 @@ Scope {
                     width: parent.width
                     height: 60
 
-                    // Ambient shadow
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: -5
-                        anchors.topMargin: 2
-                        anchors.bottomMargin: -12
-                        radius: 33
-                        color: Qt.rgba(0, 0, 0, 0.38)
-                        z: 0
-                    }
-
                     Rectangle {
                         anchors.fill: parent
                         radius: 28
                         clip: true
                         z: 1
                         gradient: Gradient {
-                            GradientStop { position: 0.0; color: Qt.rgba(0.015, 0.015, 0.025, 0.94) }
-                            GradientStop { position: 1.0; color: Qt.rgba(0.145, 0.155, 0.188, 0.78) }
+                            GradientStop { position: 0.00; color: Qt.rgba(0.00, 0.00, 0.00, 0.96) }
+                            GradientStop { position: 0.32; color: Qt.rgba(0.01, 0.01, 0.02, 0.84) }
+                            GradientStop { position: 0.65; color: Qt.rgba(0.08, 0.09, 0.11, 0.46) }
+                            GradientStop { position: 1.00; color: Qt.rgba(0.16, 0.17, 0.21, 0.28) }
                         }
                     }
 
@@ -350,23 +341,12 @@ Scope {
                     width: parent.width
                     height: resultsCol.implicitHeight + 24
 
-                    // Ambient shadow
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: -5
-                        anchors.topMargin: 2
-                        anchors.bottomMargin: -14
-                        radius: 31
-                        color: Qt.rgba(0, 0, 0, 0.34)
-                        z: 0
-                    }
-
                     Rectangle {
                         anchors.fill: parent
                         radius: 26
-                        color: Qt.rgba(0.125, 0.133, 0.165, 0.76)
+                        color: Qt.rgba(0.10, 0.11, 0.14, 0.44)
                         border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.16)
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         z: 1
                     }
 

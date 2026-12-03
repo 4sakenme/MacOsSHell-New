@@ -188,18 +188,7 @@ Scope {
                 scale: 0.90 + 0.10 * p
                 opacity: Math.max(0.0, Math.min(1.0, root.animProgress * 2.2))
 
-                // Soft ambient shadow
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: -5
-                    anchors.topMargin: 2
-                    anchors.bottomMargin: -12
-                    radius: cardContainer.cardRadius + 5
-                    color: Qt.rgba(0, 0, 0, 0.36)
-                    z: 0
-                }
-
-                // Obsidian-to-smoked-glass body
+                // Half-black / half-Liquid-Glass body (no protruding shadow)
                 Rectangle {
                     id: glassShell
                     anchors.fill: parent
@@ -208,23 +197,10 @@ Scope {
                     z: 1
 
                     gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0.012, 0.012, 0.020, 0.94) }
-                        GradientStop { position: 0.55; color: Qt.rgba(0.08, 0.085, 0.105, 0.84) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0.135, 0.142, 0.172, 0.78) }
-                    }
-
-                    // Subtle top inner glass highlight
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 1
-                        height: 24
-                        radius: cardContainer.cardRadius
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.09) }
-                            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.00) }
-                        }
+                        GradientStop { position: 0.00; color: Qt.rgba(0.00, 0.00, 0.00, 0.96) }
+                        GradientStop { position: 0.30; color: Qt.rgba(0.01, 0.01, 0.02, 0.86) }
+                        GradientStop { position: 0.62; color: Qt.rgba(0.07, 0.08, 0.10, 0.48) }
+                        GradientStop { position: 1.00; color: Qt.rgba(0.16, 0.17, 0.21, 0.28) }
                     }
                 }
 
@@ -713,9 +689,9 @@ Scope {
                 y: cardContainer.y + cardContainer.height + 10
                 opacity: Math.max(0.0, Math.min(1.0, root.animProgress))
 
-                color: showResHover.hovered ? Qt.rgba(0.22, 0.23, 0.28, 0.82) : Qt.rgba(0.16, 0.17, 0.21, 0.72)
+                color: showResHover.hovered ? Qt.rgba(0.24, 0.25, 0.30, 0.48) : Qt.rgba(0.18, 0.19, 0.24, 0.36)
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.18)
+                border.color: Qt.rgba(1, 1, 1, 0.26)
 
                 Row {
                     id: showResultsRow

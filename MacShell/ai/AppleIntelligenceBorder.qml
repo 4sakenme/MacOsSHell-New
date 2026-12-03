@@ -7,35 +7,28 @@ Item {
     property bool active: false
     property bool thinking: false
     property real animTime: 0.0
-    property real borderThickness: 1.3
+    property real borderThickness: 1.0
 
-    // Subtle card-hugging Apple Intelligence gradient border
-    ShaderEffect {
-        id: aiRim
-        anchors.fill: parent
-        anchors.margins: -1.2
-        visible: root.active
-        opacity: root.thinking ? 0.85 : 0.35
-
-        Behavior on opacity {
-            NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
-        }
-
-        fragmentShader: Qt.resolvedUrl("../modules/flowingborder.frag.qsb")
-
-        property vector2d itemSize: Qt.vector2d(width, height)
-        property real u_time: root.animTime
-        property real borderWidth: root.borderThickness
-        property real borderRadius: root.radius + 1.2
-        property real isThinking: root.thinking ? 1.0 : 0.0
-    }
-
-    // Crisp 1px Liquid Glass specular inner rim
+    // Crisp 1px macOS 27 Liquid Glass specular rim (no rainbow border)
     Rectangle {
         anchors.fill: parent
         radius: root.radius
         color: "transparent"
         border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.18)
+        border.color: root.thinking ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(1, 1, 1, 0.22)
+    }
+
+    // Subtle bottom luminous specular edge
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 1
+        height: Math.min(18, parent.height * 0.35)
+        radius: root.radius
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.00) }
+            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.10) }
+        }
     }
 }
