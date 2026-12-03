@@ -8,6 +8,7 @@
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopTimer.hpp>
 #include <hyprland/src/output/Monitor.hpp>
@@ -27,6 +28,7 @@ using namespace Render::GL;
 namespace {
 
 constexpr float STAGE_ANIM_MS = 460.0f;
+constexpr float HOLD_MS       = 380.0f;
 
 // Cubic-bezier(0.16, 1.0, 0.30, 1.0) — slow, silky macOS Stage Manager deceleration
 float macSpring(float t) {
@@ -246,7 +248,15 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
         glUniform4f(s_uInBox, static_cast<float>(in.box.x), static_cast<float>(in.box.y), static_cast<float>(texSize.x), static_cast<float>(texSize.y));
         glUniform4f(s_uDstBox, static_cast<float>(dstPx.x), static_cast<float>(dstPx.y), static_cast<float>(dstPx.w), static_cast<float>(dstPx.h));
         glUniform1f(s_uTilt, k);
-        glUniform1f(s_uAlpha, m_flyingOut ? (1.0f - 0.15f * k) : (0.85f + 0.15f * (1.0f - k)));
+        float alphaOut = 1.0f;
+        if (m_holding) {
+            alphaOut = 0.0f;
+        } else if (m_flyingOut) {
+            alphaOut = k > 0.82f ? std::max(0.0f, 1.0f - (k - 0.82f) / 0.18f) : 1.0f;
+        } else {
+            alphaOut = std::min(1.0f, p / 0.15f);
+        }
+        glUniform1f(s_uAlpha, alphaOut);
         glUniform1f(s_uRadius, (14.0f + 4.0f * k) * scale);
 
         g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
@@ -264,6 +274,7 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
     CBox         m_stripSlot;
     CBox         m_lastBox;
     Clock::time_point m_start;
+    bool         m_holding  = false;
     bool         m_detached = false;
 };
 
@@ -271,6 +282,7 @@ struct SStageAnim {
     PHLWINDOWREF                   window;
     CStageFlyTransformer*          transformer = nullptr;
     bool                           flyingOut   = false;
+    bool                           holding     = false;
     SP<CEventLoopTimer>            timer;
     std::function<void(PHLWINDOW)> onComplete;
 };
@@ -304,18 +316,38 @@ void finishAnim(CStageFlyTransformer* raw) {
         return;
 
     auto win = it->window.lock();
-    auto cb  = std::move(it->onComplete);
+    if (!win) {
+        if (it->timer && g_pEventLoopManager)
+            g_pEventLoopManager->removeTimer(it->timer);
+        s_anims.erase(it);
+        return;
+    }
+
+    if (it->flyingOut && !it->holding) {
+        it->holding = true;
+        if (raw)
+            raw->m_holding = true;
+        win->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(0.0f);
+        auto cb = std::move(it->onComplete);
+        it->onComplete = nullptr;
+        if (cb)
+            cb(win);
+        if (it->timer)
+            it->timer->updateTimeout(std::chrono::milliseconds(static_cast<int>(HOLD_MS)));
+        return;
+    }
+
     if (raw)
         raw->m_detached = true;
-    if (win) {
-        win->effects().transformers()->removeInactive();
-        g_pHyprRenderer->damageWindow(win);
-        if (auto mon = win->m_monitor.lock())
-            g_pHyprRenderer->damageMonitor(mon);
-    }
+    win->effects().transformers()->removeInactive();
+    if (!it->flyingOut)
+        win->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
+    g_pHyprRenderer->damageWindow(win);
+    if (auto mon = win->m_monitor.lock())
+        g_pHyprRenderer->damageMonitor(mon);
+    if (it->timer && g_pEventLoopManager)
+        g_pEventLoopManager->removeTimer(it->timer);
     s_anims.erase(it);
-    if (win && cb)
-        cb(win);
 }
 
 void startAnim(const PHLWINDOW& win, bool flyingOut, const CBox& stripSlotGlobal, std::function<void(PHLWINDOW)> onComplete) {
@@ -324,6 +356,8 @@ void startAnim(const PHLWINDOW& win, bool flyingOut, const CBox& stripSlotGlobal
 
     // Cancel any existing stage anim on this window
     CStageRenderer::cancelFor(win);
+    if (!flyingOut)
+        win->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
 
     auto& transformers = win->effects().transformers();
     auto* raw          = transformers->emplace<CStageFlyTransformer>(PHLWINDOWREF{win}, flyingOut, stripSlotGlobal);
@@ -358,12 +392,17 @@ void CStageRenderer::shutdown() {
             w->effects().transformers()->removeInactive();
             g_pHyprRenderer->damageWindow(w);
         }
-        if (a.timer)
+        if (a.timer) {
             a.timer->cancel();
+            if (g_pEventLoopManager)
+                g_pEventLoopManager->removeTimer(a.timer);
+        }
     }
     s_anims.clear();
     if (s_tickTimer) {
         s_tickTimer->cancel();
+        if (g_pEventLoopManager)
+            g_pEventLoopManager->removeTimer(s_tickTimer);
         s_tickTimer.reset();
     }
     s_shader.reset();
@@ -387,8 +426,11 @@ void CStageRenderer::cancelFor(PHLWINDOW window) {
                 it->transformer->m_detached = true;
             window->effects().transformers()->removeInactive();
             g_pHyprRenderer->damageWindow(window);
-            if (it->timer)
+            if (it->timer) {
                 it->timer->cancel();
+                if (g_pEventLoopManager)
+                    g_pEventLoopManager->removeTimer(it->timer);
+            }
             it = s_anims.erase(it);
         } else {
             ++it;

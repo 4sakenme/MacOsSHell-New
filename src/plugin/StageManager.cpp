@@ -8,6 +8,7 @@
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
@@ -228,6 +229,7 @@ void CStageManager::unparkGroup(const SStageGroup& grp, PHLWORKSPACE targetWs) {
         dispatchCmd(
             std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", wsName, a),
             std::format("movetoworkspacesilent {},address:{}", wsName, a));
+        w->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
         auto it = s_lastCenterGeo.find(reinterpret_cast<uintptr_t>(w.get()));
         if (it != s_lastCenterGeo.end() && w->isFloating() && !it->second.empty()) {
             dispatchCmd(
