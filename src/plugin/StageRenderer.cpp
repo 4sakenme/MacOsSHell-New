@@ -127,6 +127,45 @@ SP<CShader> s_shader;
 GLint       s_uOutBox = -1, s_uInBox = -1, s_uDstBox = -1, s_uTilt = -1, s_uAlpha = -1, s_uRadius = -1;
 bool        s_shaderAttempted = false;
 
+const char* WOBBLY_FRAG = R"glsl(#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D tex;
+uniform vec4 u_outBox;   // expanded canvas x,y,w,h in monitor pixels
+uniform vec4 u_inBox;    // input texture box x,y,w,h in monitor pixels
+uniform vec2 u_bend;     // elastic lag offset in pixels (x, y)
+uniform float u_pad;     // expansion padding in pixels
+out vec4 fragColor;
+
+void main() {
+    vec2 monPx = u_outBox.xy + v_uv * u_outBox.zw;
+    vec2 local = (monPx - u_inBox.xy) / max(u_inBox.zw, vec2(1.0));
+
+    // Quadratic curve: top edge follows cursor tightly, bottom trails elastically
+    float curve = local.y * local.y;
+    vec2 bendPx = u_bend * curve;
+    // Slight vertical squash/stretch along horizontal drag
+    float tiltY = (local.x - 0.5) * (-u_bend.x * 0.28);
+    vec2 srcPx = monPx - bendPx - vec2(0.0, tiltY);
+
+    vec2 texUv = (srcPx - u_inBox.xy) / max(u_inBox.zw, vec2(1.0));
+    vec2 edge = min(texUv, 1.0 - texUv);
+    float pxDist = min(edge.x * u_inBox.z, edge.y * u_inBox.w);
+    float aa = smoothstep(-0.75, 0.75, pxDist);
+    if (aa <= 0.001) {
+        fragColor = vec4(0.0);
+        return;
+    }
+
+    vec4 c = texture(tex, clamp(texUv, 0.0, 1.0));
+    fragColor = c * aa;
+}
+)glsl";
+
+SP<CShader> s_wobblyShader;
+GLint       s_wuOutBox = -1, s_wuInBox = -1, s_wuBend = -1, s_wuPad = -1;
+bool        s_wobblyShaderAttempted = false;
+
 void ensureShader() {
     if (s_shaderAttempted)
         return;
@@ -141,6 +180,20 @@ void ensureShader() {
     s_uTilt   = glGetUniformLocation(sh->program(), "u_tilt");
     s_uAlpha  = glGetUniformLocation(sh->program(), "u_alpha");
     s_uRadius = glGetUniformLocation(sh->program(), "u_radius");
+}
+
+void ensureWobblyShader() {
+    if (s_wobblyShaderAttempted)
+        return;
+    s_wobblyShaderAttempted = true;
+    auto sh                 = makeShared<CShader>();
+    if (!sh->createProgram(VERT_SRC, WOBBLY_FRAG, true, true))
+        return;
+    s_wobblyShader = sh;
+    s_wuOutBox     = glGetUniformLocation(sh->program(), "u_outBox");
+    s_wuInBox      = glGetUniformLocation(sh->program(), "u_inBox");
+    s_wuBend       = glGetUniformLocation(sh->program(), "u_bend");
+    s_wuPad        = glGetUniformLocation(sh->program(), "u_pad");
 }
 
 GLuint fbId(const SP<Render::IFramebuffer>& fb) {
@@ -314,6 +367,149 @@ struct SStageAnim {
     std::function<void(PHLWINDOW)> onComplete;
 };
 
+class CWobblyDragTransformer : public Render::IWindowTransformer {
+  public:
+    explicit CWobblyDragTransformer(PHLWINDOWREF win) : m_window(win), m_lastStep(Clock::now()) {}
+
+    int  priority() const override { return 45; }
+    bool active() const override { return !m_detached; }
+    bool blocksDirectScanout() const override { return true; }
+
+    void stepSpring() {
+        auto  now = Clock::now();
+        float dt  = std::clamp(std::chrono::duration<float>(now - m_lastStep).count(), 0.001f, 0.033f);
+        m_lastStep = now;
+
+        constexpr float k = 240.0f;
+        constexpr float c = 16.0f;
+
+        float ax = -k * m_bendX - c * m_velX;
+        float ay = -k * m_bendY - c * m_velY;
+        m_velX += ax * dt;
+        m_velY += ay * dt;
+        m_bendX = std::clamp(m_bendX + m_velX * dt, -22.0f, 22.0f);
+        m_bendY = std::clamp(m_bendY + m_velY * dt, -16.0f, 16.0f);
+
+        if (!m_dragging && std::abs(m_bendX) < 0.15f && std::abs(m_bendY) < 0.15f &&
+            std::abs(m_velX) < 1.0f && std::abs(m_velY) < 1.0f) {
+            m_done = true;
+        }
+    }
+
+    CBox transformedExtents(const CBox& currentBox) const override {
+        return currentBox.copy().expand(24.0);
+    }
+
+    Render::SWindowTransformBuffer transform(Render::CRenderContext& ctx, const Render::SWindowTransformBuffer& in,
+                                             const Render::SWindowTransformContext& context) override {
+        ensureWobblyShader();
+        const auto mon = context.monitor.lock();
+        if (!in.framebuffer || !in.framebuffer->getTexture() || !mon || !s_wobblyShader)
+            return in;
+
+        const float scale  = mon->m_scale;
+        const float padPx  = 24.0f * scale;
+        const CBox  canvas = Render::pixelBoxForLogical(context.outputBox.copy().expand(24.0), scale);
+        if (canvas.empty())
+            return in;
+
+        const auto out = g_pHyprRenderer->getWorkBuffer(ctx, canvas.size());
+        if (!out || out == in.framebuffer)
+            return {.framebuffer = in.framebuffer, .box = in.box, .success = false};
+
+        const Vector2D texSize = in.framebuffer->getTexture()->m_size;
+        static constexpr std::array<float, 9> FULLSCREEN_PROJ = {
+            2.0f, 0.0f, 0.0f,
+            0.0f, 2.0f, 0.0f,
+           -1.0f,-1.0f, 1.0f,
+        };
+
+        Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
+        auto                                 state = ctx.saveDrawState();
+
+        g_pHyprRenderer->blend(false);
+        g_pHyprOpenGL->setCapStatus(GL_SCISSOR_TEST, false);
+        if (glIsEnabled(GL_SCISSOR_TEST))
+            glDisable(GL_SCISSOR_TEST);
+        if (glIsEnabled(GL_STENCIL_TEST))
+            glDisable(GL_STENCIL_TEST);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, fbId(out));
+        g_pHyprOpenGL->setViewport(0, 0, static_cast<int>(canvas.w), static_cast<int>(canvas.h));
+
+        auto sh = g_pHyprOpenGL->useShader(s_wobblyShader);
+        sh->setUniformMatrix3fv(SHADER_PROJ, 1, GL_FALSE, FULLSCREEN_PROJ);
+        sh->setUniformInt(SHADER_TEX, 0);
+        glUniform4f(s_wuOutBox, static_cast<float>(canvas.x), static_cast<float>(canvas.y), static_cast<float>(canvas.w), static_cast<float>(canvas.h));
+        glUniform4f(s_wuInBox, static_cast<float>(in.box.x), static_cast<float>(in.box.y), static_cast<float>(texSize.x), static_cast<float>(texSize.y));
+        glUniform2f(s_wuBend, m_bendX * scale, m_bendY * scale);
+        glUniform1f(s_wuPad, padPx);
+
+        g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
+        in.framebuffer->getTexture()->bind();
+        glBindVertexArray(sh->getUniformLocation(SHADER_SHADER_VAO));
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindVertexArray(0);
+        g_pHyprRenderer->blend(true);
+
+        return {.framebuffer = out, .box = canvas, .success = true};
+    }
+
+    PHLWINDOWREF      m_window;
+    Clock::time_point m_lastStep;
+    Vector2D          m_lastMouse{};
+    float             m_bendX    = 0.0f;
+    float             m_bendY    = 0.0f;
+    float             m_velX     = 0.0f;
+    float             m_velY     = 0.0f;
+    bool              m_dragging = true;
+    bool              m_done     = false;
+    bool              m_detached = false;
+};
+
+struct SWobblyState {
+    PHLWINDOWREF            window;
+    CWobblyDragTransformer* transformer = nullptr;
+};
+
+std::vector<SWobblyState> s_wobbly;
+SP<CEventLoopTimer>       s_wobblyTimer;
+
+void armWobblyTick() {
+    if (s_wobbly.empty() || !g_pEventLoopManager)
+        return;
+    if (!s_wobblyTimer) {
+        s_wobblyTimer = makeShared<CEventLoopTimer>(std::chrono::milliseconds(8), [](SP<CEventLoopTimer> t, void*) {
+            for (auto it = s_wobbly.begin(); it != s_wobbly.end();) {
+                auto w = it->window.lock();
+                if (!w || !w->mapped() || !it->transformer) {
+                    it = s_wobbly.erase(it);
+                    continue;
+                }
+                it->transformer->stepSpring();
+                g_pHyprRenderer->damageWindow(w);
+                if (auto mon = w->m_monitor.lock()) {
+                    CBox dmg = w->getFullWindowBoundingBox().expand(28.0);
+                    g_pHyprRenderer->damageBox(dmg);
+                }
+                if (it->transformer->m_done) {
+                    it->transformer->m_detached = true;
+                    w->effects().transformers()->removeInactive();
+                    g_pHyprRenderer->damageWindow(w);
+                    it = s_wobbly.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (!s_wobbly.empty())
+                t->updateTimeout(std::chrono::milliseconds(8));
+        }, nullptr);
+        g_pEventLoopManager->addTimer(s_wobblyTimer);
+    } else {
+        s_wobblyTimer->updateTimeout(std::chrono::milliseconds(8));
+    }
+}
+
 std::vector<SStageAnim> s_anims;
 SP<CEventLoopTimer>     s_tickTimer;
 
@@ -432,8 +628,25 @@ void CStageRenderer::shutdown() {
             g_pEventLoopManager->removeTimer(s_tickTimer);
         s_tickTimer.reset();
     }
+    for (auto& ws : s_wobbly) {
+        if (ws.transformer)
+            ws.transformer->m_detached = true;
+        if (auto w = ws.window.lock()) {
+            w->effects().transformers()->removeInactive();
+            g_pHyprRenderer->damageWindow(w);
+        }
+    }
+    s_wobbly.clear();
+    if (s_wobblyTimer) {
+        s_wobblyTimer->cancel();
+        if (g_pEventLoopManager)
+            g_pEventLoopManager->removeTimer(s_wobblyTimer);
+        s_wobblyTimer.reset();
+    }
     s_shader.reset();
     s_shaderAttempted = false;
+    s_wobblyShader.reset();
+    s_wobblyShaderAttempted = false;
 }
 
 void CStageRenderer::flyOutToStrip(PHLWINDOW window, const CBox& stripSlotGlobal, std::function<void(PHLWINDOW)> onComplete) {
@@ -492,6 +705,59 @@ void CStageRenderer::flushAndCancelFor(PHLWINDOW window) {
     }
     for (auto& cb : pending)
         cb(window);
+}
+
+void CStageRenderer::startWobblyDrag(PHLWINDOW window, const Vector2D& mousePos) {
+    if (!window || !g_pEventLoopManager)
+        return;
+    for (auto& ws : s_wobbly) {
+        if (ws.window.lock() == window && ws.transformer) {
+            ws.transformer->m_dragging  = true;
+            ws.transformer->m_done      = false;
+            ws.transformer->m_lastMouse = mousePos;
+            armWobblyTick();
+            return;
+        }
+    }
+    auto& transformers   = window->effects().transformers();
+    auto* raw            = transformers->emplace<CWobblyDragTransformer>(PHLWINDOWREF{window});
+    raw->m_lastMouse     = mousePos;
+    raw->m_dragging      = true;
+    SWobblyState st;
+    st.window      = window;
+    st.transformer = raw;
+    s_wobbly.emplace_back(std::move(st));
+    armWobblyTick();
+}
+
+void CStageRenderer::updateWobblyDrag(PHLWINDOW window, const Vector2D& mousePos) {
+    if (!window)
+        return;
+    for (auto& ws : s_wobbly) {
+        if (ws.window.lock() == window && ws.transformer) {
+            Vector2D delta              = mousePos - ws.transformer->m_lastMouse;
+            ws.transformer->m_lastMouse = mousePos;
+            ws.transformer->m_bendX     = std::clamp(ws.transformer->m_bendX - static_cast<float>(delta.x) * 0.42f, -22.0f, 22.0f);
+            ws.transformer->m_bendY     = std::clamp(ws.transformer->m_bendY - static_cast<float>(delta.y) * 0.30f, -16.0f, 16.0f);
+            ws.transformer->m_dragging  = true;
+            ws.transformer->m_done      = false;
+            armWobblyTick();
+            return;
+        }
+    }
+    startWobblyDrag(window, mousePos);
+}
+
+void CStageRenderer::endWobblyDrag(PHLWINDOW window) {
+    if (!window)
+        return;
+    for (auto& ws : s_wobbly) {
+        if (ws.window.lock() == window && ws.transformer) {
+            ws.transformer->m_dragging = false;
+            armWobblyTick();
+            return;
+        }
+    }
 }
 
 } // namespace MacNux

@@ -26,6 +26,11 @@ class CStageRenderer {
 
     // Detach any active stage transformer and immediately execute its pending onComplete callback.
     static void flushAndCancelFor(PHLWINDOW window);
+
+    // Elastic / wobbly window drag deformation (macOS-style inertia bend on drag).
+    static void startWobblyDrag(PHLWINDOW window, const Vector2D& mousePos);
+    static void updateWobblyDrag(PHLWINDOW window, const Vector2D& mousePos);
+    static void endWobblyDrag(PHLWINDOW window);
 };
 
 } // namespace MacNux

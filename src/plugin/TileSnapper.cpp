@@ -1,4 +1,5 @@
 #include "TileSnapper.hpp"
+#include "StageRenderer.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -229,6 +230,7 @@ void CTileSnapper::onMouseMove(const Vector2D& pos) {
     uintptr_t key = reinterpret_cast<uintptr_t>(win.get());
     if (s_draggedWindow.lock() != win) {
         s_draggedWindow = win;
+        CStageRenderer::startWobblyDrag(win, pos);
         if (s_preTileGeo.contains(key)) {
             // Dragged away from a snapped tile -> restore original floating size
             CBox orig = s_preTileGeo[key];
@@ -241,6 +243,7 @@ void CTileSnapper::onMouseMove(const Vector2D& pos) {
                             static_cast<int>(orig.w), static_cast<int>(orig.h), addr));
         }
     }
+    CStageRenderer::updateWobblyDrag(win, pos);
 
     auto mon = monitorAt(pos);
     std::string zone = detectZone(pos, mon);
@@ -280,6 +283,8 @@ void CTileSnapper::onMouseButton(uint32_t state) {
         s_previewZone.clear();
         g_pHyprRenderer->damageBox(s_previewBox);
     }
+    if (win)
+        CStageRenderer::endWobblyDrag(win);
     s_draggedWindow.reset();
 }
 

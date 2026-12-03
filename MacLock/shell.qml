@@ -81,6 +81,18 @@ ShellRoot {
 
         property bool spatial3D: true
         property string canvasMode: "both"
+        property bool editMode: Quickshell.env("MACLOCK_CUSTOMIZE") === "1"
+        property real clockStretch: 1.0
+        property bool depthEffect: false
+        property string depthCutoutPath: ""
+        property bool depthBusy: false
+
+        function ensureDepthCutout() {
+            if (!depthEffect || wallpaper === "" || wallpaperVideo !== "" || depthBusy) return;
+            depthBusy = true;
+            depthProc.command = ["python3", Quickshell.env("HOME") + "/.config/quickshell/MacLock/depth_cutout.py", wallpaper];
+            depthProc.running = true;
+        }
         function setMediaSlot(v) {
             if (v === mediaSlot) return;
             mediaSlot = v;
@@ -97,7 +109,11 @@ ShellRoot {
             saveSettings();
         }
         function saveSettings() {
-            saveProc.command = ["sh", "-c", "mkdir -p \"$HOME/.config/maclock\" && jq -n --arg slot \"$1\" --argjson s3d \"$2\" --arg cm \"$3\" '{mediaSlot: $slot, spatial3D: $s3d, canvasMode: $cm}' > \"$HOME/.config/maclock/settings.json\"", "sh", mediaSlot, spatial3D ? "true" : "false", canvasMode];
+            saveProc.command = [
+                "sh", "-c",
+                "mkdir -p \"$HOME/.config/maclock\" && jq -n --arg slot \"$1\" --argjson s3d \"$2\" --arg cm \"$3\" --argjson cs \"$4\" --argjson de \"$5\" '{mediaSlot: $slot, spatial3D: $s3d, canvasMode: $cm, clockStretch: $cs, depthEffect: $de}' > \"$HOME/.config/maclock/settings.json\"",
+                "sh", mediaSlot, spatial3D ? "true" : "false", canvasMode, clockStretch.toFixed(2), depthEffect ? "true" : "false"
+            ];
             saveProc.running = true;
         }
         function checkCaps() { if (!capsProc.running) capsProc.running = true; }
@@ -126,6 +142,17 @@ ShellRoot {
     }
 
     Process { id: saveProc }
+    Process {
+        id: depthProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                lockState.depthBusy = false;
+                var p = text.trim();
+                if (p !== "") lockState.depthCutoutPath = p;
+            }
+        }
+        onExited: lockState.depthBusy = false
+    }
     // Caps Lock indicator
     Process {
         id: capsProc
@@ -192,6 +219,7 @@ ShellRoot {
                 var l = text.split("\n");
                 lockState.wallpaper = (l[0] || "").trim();
                 lockState.wallpaperVideo = (l[1] || "").trim();
+                if (lockState.depthEffect) lockState.ensureDepthCutout();
             }
         }
     }
@@ -208,6 +236,8 @@ ShellRoot {
             + "jq -r '.mediaSlot // \"top\"' \"$HOME/.config/maclock/settings.json\" 2>/dev/null || echo top; "
             + "jq -r '.spatial3D // true' \"$HOME/.config/maclock/settings.json\" 2>/dev/null || echo true; "
             + "jq -r '.canvasMode // \"both\"' \"$HOME/.config/maclock/settings.json\" 2>/dev/null || echo both; "
+            + "jq -r '.clockStretch // 1.0' \"$HOME/.config/maclock/settings.json\" 2>/dev/null || echo 1.0; "
+            + "jq -r '.depthEffect // false' \"$HOME/.config/maclock/settings.json\" 2>/dev/null || echo false; "
             + "[ \"$(jq -r '.uiSounds' \"$HOME/.config/macbar/settings.json\" 2>/dev/null)\" != false ] && [ ! -f \"${XDG_RUNTIME_DIR:-/tmp}/macshell-gaming.state\" ] && echo snd || echo -; "
             + "jq -r '.lockArtBackground' \"$HOME/.config/macbar/settings.json\" 2>/dev/null || echo true; "
             + "jq -r '.use24h' \"$HOME/.config/macbar/settings.json\" 2>/dev/null || echo true; "
@@ -224,12 +254,16 @@ ShellRoot {
                 lockState.mediaSlot = (l[4] || "top").trim() === "bottom" ? "bottom" : "top";
                 lockState.spatial3D = (l[5] || "true").trim() !== "false";
                 lockState.canvasMode = (l[6] || "both").trim();
-                lockState.sounds = (l[7] || "").trim() === "snd";
-                lockState.artBg = (l[8] || "true").trim() !== "false";
-                lockState.use24h = (l[9] || "true").trim() !== "false";
-                var lang = (l[10] || "auto").trim();
+                var cs = parseFloat((l[7] || "1.0").trim());
+                lockState.clockStretch = (!isNaN(cs) && cs >= 1.0 && cs <= 2.2) ? cs : 1.0;
+                lockState.depthEffect = (l[8] || "false").trim() === "true";
+                if (lockState.depthEffect) lockState.ensureDepthCutout();
+                lockState.sounds = (l[9] || "").trim() === "snd";
+                lockState.artBg = (l[10] || "true").trim() !== "false";
+                lockState.use24h = (l[11] || "true").trim() !== "false";
+                var lang = (l[12] || "auto").trim();
                 Qt.uiLanguage = (lang === "auto" || lang === "null") ? "" : lang;
-                if (!Quickshell.env("MACLOCK_CLOCK")) { try { lockState.clockCfg = JSON.parse((l[11] || "{}").trim() || "{}"); } catch (e) { } }
+                if (!Quickshell.env("MACLOCK_CLOCK")) { try { lockState.clockCfg = JSON.parse((l[13] || "{}").trim() || "{}"); } catch (e) { } }
                 if (!root.preview) lockState.sound("lock");
             }
         }
@@ -272,7 +306,7 @@ ShellRoot {
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "maclock-preview"
-            WlrLayershell.keyboardFocus: Quickshell.env("MACLOCK_PREVIEW_KB") === "1" && modelData.name === root.primary ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: (lockState.editMode || Quickshell.env("MACLOCK_PREVIEW_KB") === "1") && modelData.name === root.primary ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             LockScreen {
                 anchors.fill: parent
                 st: lockState

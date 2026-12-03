@@ -4215,6 +4215,15 @@ Scope {
                             Quickshell.execDetached(["sh", "-c", "MACLOCK_PREVIEW=1 MACLOCK_CLOCK=\"$1\" timeout 6 qs -c MacLock >/dev/null 2>&1", "sh", cfg]);
                         }
                     }
+                    SButton {
+                        t: pal; text: I18n.tr("Custom MacLock")
+                        onClicked: {
+                            prefsWindow.visible = false;
+                            var b = root.bar;
+                            var cfg = JSON.stringify({ f: b.lockClockFont, w: b.lockClockWeight, m: b.lockClockMaterial, i: b.lockClockIntensity, c: b.lockClockTint, d: b.lockClockDate });
+                            Quickshell.execDetached(["sh", "-c", "MACLOCK_PREVIEW=1 MACLOCK_CUSTOMIZE=1 MACLOCK_PREVIEW_KB=1 MACLOCK_CLOCK=\"$1\" qs -c MacLock >/dev/null 2>&1", "sh", cfg]);
+                        }
+                    }
                     SButton { t: pal; text: I18n.tr("Lock Screen Now"); onClicked: { prefsWindow.visible = false; Quickshell.execDetached(["sh", "-c", "pgrep -f -- \"-c [M]acLock\" >/dev/null 2>&1 || qs -c MacLock"]); } }
                 }
             }

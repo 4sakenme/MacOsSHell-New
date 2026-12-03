@@ -580,7 +580,7 @@ Item {
                 angle: -ls.sY * 2.8
             }
         ]
-        height: dateTxt.implicitHeight + timeItem.y - dateTxt.height + timeItem.height
+        height: dateTxt.implicitHeight + timeItem.y - dateTxt.height + timeItem.height * ls.st.clockStretch
         opacity: ls.shown && !ls.leaving ? 1 : 0
         Behavior on y { NumberAnimation { duration: ls.leaving ? 420 : 650; easing.type: Easing.OutQuint } }
         Behavior on opacity { NumberAnimation { duration: ls.leaving ? 300 : 650; easing.type: Easing.OutQuint } }
@@ -606,6 +606,14 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: timeTxt.implicitWidth + 40
             height: timeTxt.implicitHeight
+            transform: Scale {
+                origin.x: timeItem.width / 2
+                origin.y: 0
+                xScale: 1.0 - (ls.st.clockStretch - 1.0) * 0.08
+                yScale: ls.st.clockStretch
+                Behavior on xScale { enabled: !stretchDrag.active; NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
+                Behavior on yScale { enabled: !stretchDrag.active; NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
+            }
             // room captured around the digits: the morph scales / realigns a little past the text box, and the glass
             // refracts past its edges — without it the clock got cropped mid-animation
             readonly property real mp: Math.max(48 * ls.u, ls.clockPx * 0.5)
@@ -698,6 +706,292 @@ Item {
                 text: timeTxt.text; font: timeTxt.font
                 horizontalAlignment: Text.AlignHCenter
                 color: Qt.rgba(1, 1, 1, 0.85)
+            }
+        }
+    }
+
+    // ═════════════ DEPTH EFFECT FOREGROUND SUBJECT LAYER ═════════════
+    // Sits directly above the clock so the stretched digits tuck cleanly behind the foreground subject
+    Image {
+        id: depthOverlay
+        anchors.fill: parent
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        smooth: true
+        mipmap: true
+        scale: wall.scale
+        visible: ls.st.depthEffect && ls.st.depthCutoutPath !== "" && ls.st.wallpaperVideo === "" && ls.shown && !ls.leaving
+        source: ls.st.depthCutoutPath !== "" ? "file://" + ls.st.depthCutoutPath : ""
+    }
+
+    // ═════════════ IPHONE-STYLE MACLOCK CUSTOMIZER OVERLAY ═════════════
+    Item {
+        id: editOverlay
+        anchors.fill: parent
+        z: 200
+        visible: ls.st.editMode
+        focus: ls.st.editMode
+        Keys.onEscapePressed: Qt.quit()
+
+        // Top action bar: Cancel | Title | Done
+        Item {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: 28 * ls.u
+            anchors.leftMargin: 32 * ls.u
+            anchors.rightMargin: 32 * ls.u
+            height: 40 * ls.u
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: cancelTxt.implicitWidth + 32 * ls.u
+                height: 36 * ls.u
+                radius: 18 * ls.u
+                color: cancelHover.hovered ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(0.10, 0.11, 0.14, 0.65)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.22)
+
+                Text {
+                    id: cancelTxt
+                    anchors.centerIn: parent
+                    text: I18n.tr("Hủy")
+                    font.family: ls.fam
+                    font.pixelSize: 14 * ls.u
+                    font.weight: Font.Medium
+                    color: "white"
+                }
+                HoverHandler { id: cancelHover }
+                TapHandler { onTapped: Qt.quit() }
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: editTitleTxt.implicitWidth + 30 * ls.u
+                height: 34 * ls.u
+                radius: 17 * ls.u
+                color: Qt.rgba(0.08, 0.09, 0.12, 0.58)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.16)
+
+                Text {
+                    id: editTitleTxt
+                    anchors.centerIn: parent
+                    text: I18n.tr("Tùy chỉnh MacLock")
+                    font.family: ls.fam
+                    font.pixelSize: 13 * ls.u
+                    font.weight: Font.DemiBold
+                    color: Qt.rgba(1, 1, 1, 0.92)
+                }
+            }
+
+            Rectangle {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: doneTxt.implicitWidth + 34 * ls.u
+                height: 36 * ls.u
+                radius: 18 * ls.u
+                color: doneHover.hovered ? "#2589FF" : "#0A84FF"
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.30)
+
+                Text {
+                    id: doneTxt
+                    anchors.centerIn: parent
+                    text: I18n.tr("Xong")
+                    font.family: ls.fam
+                    font.pixelSize: 14 * ls.u
+                    font.weight: Font.DemiBold
+                    color: "white"
+                }
+                HoverHandler { id: doneHover }
+                TapHandler {
+                    onTapped: {
+                        ls.st.saveSettings();
+                        doneQuitTimer.start();
+                    }
+                }
+                Timer { id: doneQuitTimer; interval: 180; onTriggered: Qt.quit() }
+            }
+        }
+
+        // Interactive Clock Bounding Frame + Bottom-Right Drag Handle to stretch clock
+        Rectangle {
+            id: clockFrame
+            z: 205
+            x: clock.x - 18 * ls.u
+            y: clock.y + timeItem.y - 10 * ls.u
+            width: clock.width + 36 * ls.u
+            height: Math.max(80, timeItem.height * ls.st.clockStretch + 20 * ls.u)
+            radius: 22 * ls.u
+            color: "transparent"
+            border.width: 1.5
+            border.color: stretchDrag.active ? "#38BDF8" : Qt.rgba(1, 1, 1, 0.55)
+
+            // Live stretch factor pill at top-right of frame
+            Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 8 * ls.u
+                width: stretchLbl.implicitWidth + 16 * ls.u
+                height: 22 * ls.u
+                radius: 11 * ls.u
+                color: Qt.rgba(0.05, 0.06, 0.08, 0.72)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.18)
+
+                Text {
+                    id: stretchLbl
+                    anchors.centerIn: parent
+                    text: ls.st.clockStretch.toFixed(1) + "×"
+                    font.family: ls.fam
+                    font.pixelSize: 11 * ls.u
+                    font.weight: Font.DemiBold
+                    color: "white"
+                }
+            }
+
+            // Draggable corner handle (bottom-right)
+            Rectangle {
+                id: stretchHandle
+                width: 30 * ls.u
+                height: 30 * ls.u
+                radius: 15 * ls.u
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: -13 * ls.u
+                anchors.bottomMargin: -13 * ls.u
+                color: stretchDrag.active ? "#38BDF8" : "white"
+                border.width: 2
+                border.color: Qt.rgba(0.05, 0.06, 0.09, 0.85)
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "⤢"
+                    font.family: ls.fam
+                    font.pixelSize: 14 * ls.u
+                    font.weight: Font.Bold
+                    color: "#0A0A0C"
+                }
+
+                MouseArea {
+                    id: stretchDrag
+                    anchors.fill: parent
+                    anchors.margins: -10
+                    cursorShape: Qt.SizeFDiagCursor
+                    property bool active: false
+                    property real startGlobalY: 0
+                    property real startStretch: 1.0
+
+                    onPressed: mouse => {
+                        active = true;
+                        startGlobalY = mapToItem(editOverlay, mouse.x, mouse.y).y;
+                        startStretch = ls.st.clockStretch;
+                    }
+                    onPositionChanged: mouse => {
+                        if (!active) return;
+                        var curY = mapToItem(editOverlay, mouse.x, mouse.y).y;
+                        var dy = curY - startGlobalY;
+                        ls.st.clockStretch = Math.max(1.0, Math.min(2.1, startStretch + dy / Math.max(120.0, timeItem.height)));
+                    }
+                    onReleased: active = false
+                    onCanceled: active = false
+                }
+            }
+        }
+
+        // Bottom Floating Liquid Glass Control Dock
+        Rectangle {
+            id: editDock
+            z: 205
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 42 * ls.u
+            width: dockRow.implicitWidth + 28 * ls.u
+            height: 52 * ls.u
+            radius: 26 * ls.u
+            color: Qt.rgba(0.08, 0.09, 0.12, 0.72)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.22)
+
+            Row {
+                id: dockRow
+                anchors.centerIn: parent
+                spacing: 10 * ls.u
+
+                // Depth Effect ("Tách nền") toggle
+                Rectangle {
+                    width: depthBtnTxt.implicitWidth + 28 * ls.u
+                    height: 34 * ls.u
+                    radius: 17 * ls.u
+                    color: ls.st.depthEffect ? "#0A84FF" : (depthHover.hovered ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.10))
+                    border.width: 1
+                    border.color: ls.st.depthEffect ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(1, 1, 1, 0.16)
+
+                    Text {
+                        id: depthBtnTxt
+                        anchors.centerIn: parent
+                        text: ls.st.depthBusy ? I18n.tr("Đang tách...") : I18n.tr("Tách nền")
+                        font.family: ls.fam
+                        font.pixelSize: 13 * ls.u
+                        font.weight: Font.DemiBold
+                        color: "white"
+                    }
+                    HoverHandler { id: depthHover }
+                    TapHandler {
+                        onTapped: {
+                            ls.st.depthEffect = !ls.st.depthEffect;
+                            if (ls.st.depthEffect) ls.st.ensureDepthCutout();
+                        }
+                    }
+                }
+
+                // Quick stretch preset pills
+                Repeater {
+                    model: [1.0, 1.4, 1.8]
+                    delegate: Rectangle {
+                        required property real modelData
+                        readonly property bool isCur: Math.abs(ls.st.clockStretch - modelData) < 0.08
+                        width: 48 * ls.u
+                        height: 34 * ls.u
+                        radius: 17 * ls.u
+                        color: isCur ? Qt.rgba(1, 1, 1, 0.28) : (presetHover.hovered ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08))
+                        border.width: 1
+                        border.color: isCur ? Qt.rgba(1, 1, 1, 0.36) : Qt.rgba(1, 1, 1, 0.14)
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData.toFixed(1) + "×"
+                            font.family: ls.fam
+                            font.pixelSize: 12 * ls.u
+                            font.weight: Font.DemiBold
+                            color: "white"
+                        }
+                        HoverHandler { id: presetHover }
+                        TapHandler { onTapped: ls.st.clockStretch = modelData }
+                    }
+                }
+
+                // Spatial 3D toggle
+                Rectangle {
+                    width: 46 * ls.u
+                    height: 34 * ls.u
+                    radius: 17 * ls.u
+                    color: ls.st.spatial3D ? "#30D158" : Qt.rgba(1, 1, 1, 0.10)
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.20)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "3D"
+                        font.family: ls.fam
+                        font.pixelSize: 12 * ls.u
+                        font.weight: Font.Bold
+                        color: "white"
+                    }
+                    TapHandler { onTapped: ls.st.spatial3D = !ls.st.spatial3D }
+                }
             }
         }
     }
