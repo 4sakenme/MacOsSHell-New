@@ -92,9 +92,9 @@ void positionInStageArea(const PHLWINDOW& w, int cascadeIndex) {
             std::format("setfloating address:{}", a));
     }
 
-    double stageL = mon->m_position.x + 180.0;
+    double stageL = mon->m_position.x + 162.0;
     double stageT = mon->m_position.y + 38.0;
-    double stageW = std::max(400.0, mon->m_size.x - 196.0);
+    double stageW = std::max(400.0, mon->m_size.x - 178.0);
     double stageH = std::max(300.0, mon->m_size.y - 126.0);
 
     CBox   cur = w->getWindowMainSurfaceBox();
@@ -220,8 +220,8 @@ CBox CStageManager::stripSlotFor(const PHLMONITOR& mon, size_t visualIndex) {
     double mx     = mon ? mon->m_position.x : 0.0;
     double my     = mon ? mon->m_position.y : 0.0;
     double mh     = mon ? mon->m_size.y : 1080.0;
-    double cardW  = 148.0;
-    double cardH  = 94.0;
+    double cardW  = 138.0;
+    double cardH  = 88.0;
     double gap    = 16.0;
     double startY = my + std::max(60.0, (mh - 4 * (cardH + gap)) * 0.5);
     return CBox{mx + 14.0, startY + static_cast<double>(visualIndex) * (cardH + gap), cardW, cardH};

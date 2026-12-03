@@ -27,23 +27,23 @@ using namespace Render::GL;
 
 namespace {
 
-constexpr float STAGE_ANIM_MS = 620.0f;
+constexpr float STAGE_ANIM_MS = 480.0f;
 constexpr float HOLD_MS       = 380.0f;
 
-// Cubic-bezier(0.20, 0.96, 0.28, 1.0) — lush, silky macOS Stage Manager deceleration
+// Cubic-bezier(0.22, 1.0, 0.36, 1.0) — authentic macOS Stage Manager spring curve
 float macSpring(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     float u = t;
     for (int i = 0; i < 4; ++i) {
         float inv = 1.0f - u;
-        float x   = 3.0f * inv * inv * u * 0.20f + 3.0f * inv * u * u * 0.28f + u * u * u;
-        float dx  = 3.0f * inv * inv * 0.20f + 6.0f * inv * u * (0.28f - 0.20f) + 3.0f * u * u * (1.0f - 0.28f);
+        float x   = 3.0f * inv * inv * u * 0.22f + 3.0f * inv * u * u * 0.36f + u * u * u;
+        float dx  = 3.0f * inv * inv * 0.22f + 6.0f * inv * u * (0.36f - 0.22f) + 3.0f * u * u * (1.0f - 0.36f);
         if (std::abs(dx) < 1e-4f)
             break;
         u = std::clamp(u - (x - t) / dx, 0.0f, 1.0f);
     }
     float inv = 1.0f - u;
-    return 3.0f * inv * inv * u * 0.96f + 3.0f * inv * u * u * 1.0f + u * u * u;
+    return 3.0f * inv * inv * u * 1.0f + 3.0f * inv * u * u * 1.0f + u * u * u;
 }
 
 const char* VERT_SRC = R"glsl(#version 300 es
@@ -82,8 +82,8 @@ void main() {
     // Normalized position inside dstBox [0..1]
     vec2 local = (monPx - u_dstBox.xy) / max(u_dstBox.zw, vec2(1.0));
 
-    // Apply subtle 3D perspective foreshortening (left edge taller, right edge slightly shorter when tilted toward center)
-    float persp = 1.0 + u_tilt * 0.14 * (local.x - 0.5);
+    // Apply authentic macOS 3D perspective foreshortening (left edge taller, right edge angled inward)
+    float persp = 1.0 + u_tilt * 0.22 * (local.x - 0.5);
     float cy = 0.5 + (local.y - 0.5) / max(persp, 0.65);
 
     if (local.x < 0.0 || local.x > 1.0 || cy < 0.0 || cy > 1.0) {
@@ -213,12 +213,8 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
         const CBox fullPx = context.currentBox.copy().scale(scale);
         const CBox slotPx = m_stripSlot.copy().translate(-mon->m_position).scale(scale);
 
-        // Subtle parabolic arc separation so outgoing and incoming windows don't collide head-on
-        const float arc    = std::sin(p * 3.14159265f);
-        const double arcDx = (m_flyingOut ? -28.0 : 28.0) * arc * scale;
-
         CBox dstPx;
-        dstPx.x = fullPx.x + (slotPx.x - fullPx.x) * k + arcDx;
+        dstPx.x = fullPx.x + (slotPx.x - fullPx.x) * k;
         dstPx.y = fullPx.y + (slotPx.y - fullPx.y) * k;
         dstPx.w = fullPx.w + (slotPx.w - fullPx.w) * k;
         dstPx.h = fullPx.h + (slotPx.h - fullPx.h) * k;
@@ -254,9 +250,9 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
         if (m_holding) {
             alphaOut = 0.0f;
         } else if (m_flyingOut) {
-            alphaOut = k > 0.82f ? std::max(0.0f, 1.0f - (k - 0.82f) / 0.18f) : 1.0f;
+            alphaOut = k > 0.94f ? std::max(0.0f, 1.0f - (k - 0.94f) / 0.06f) : 1.0f;
         } else {
-            alphaOut = std::min(1.0f, p / 0.15f);
+            alphaOut = std::min(1.0f, p / 0.06f);
         }
         glUniform1f(s_uAlpha, alphaOut);
         glUniform1f(s_uRadius, (14.0f + 4.0f * k) * scale);

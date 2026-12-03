@@ -141,8 +141,8 @@ Scope {
         root.activeWindowLeft = activeLeft;
         root.activeIpcObject = actObj;
 
-        // ── Auto-shove calculation: only tuck away when active window actually overlaps left strip (< 165px) ──
-        root.autoShove = (activeLeft < 165);
+        // ── Auto-shove calculation: only tuck away when active window overlaps compact left strip (< 145px) ──
+        root.autoShove = (activeLeft < 145);
 
         var vals = ToplevelManager.toplevels.values;
         var allWindows = [];
@@ -581,10 +581,10 @@ Scope {
                 swapPinTimer.restart();
                 hideTimer.stop();
                 if (root.nativePluginActive) {
-                    var pt = clusterWrapper.mapToItem(win.contentItem, 8, 8);
+                    var pt = clusterWrapper.mapToItem(win.contentItem, 0, 0);
                     var sx = (win.screen ? win.screen.x : 0) + pt.x;
                     var sy = (win.screen ? win.screen.y : 0) + pt.y;
-                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: 220, h: 138 });
+                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: 138, h: 88 });
                 } else if (typeof swapOverlay !== "undefined" && swapOverlay) {
                     swapOverlay.startSwap(clusterWrapper, subIdx);
                 } else {
@@ -605,12 +605,12 @@ Scope {
 
             // ── Wayland Input Mask ──
             // When auto-shoved: only a 24px strip at left edge captures mouse (transparent to everything else).
-            // When shown: 330px covers the stage sidebar.
+            // When shown: 185px covers the compact stage sidebar.
             // During swap animation: covers full screen to prevent accidental clicks.
             Item {
                 id: inputArea
                 anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                width: swapOverlay.visible ? win.width : (win.stageShown ? 330 : 24)
+                width: swapOverlay.visible ? win.width : (win.stageShown ? 185 : 24)
             }
 
             mask: Region {
@@ -638,11 +638,11 @@ Scope {
                 }
             }
 
-            // ── Unified Hover Area across the stage panel (330px) ──
+            // ── Unified Hover Area across the compact stage panel (185px) ──
             Item {
                 id: panelHoverArea
                 anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                width: 330
+                width: 185
 
                 HoverHandler {
                     id: panelHover
@@ -699,8 +699,8 @@ Scope {
                             // ── 3D Cluster Stack Item (3D Perspective Skew & Hover Fan-out) ──
                             Item {
                                 id: stackContainer
-                                width: 248
-                                height: 154
+                                width: 138
+                                height: 88
 
                                 property real pK: clusterWrapper.isHovered ? 0.0004 : 0.0016
                                 Behavior on pK { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
@@ -758,8 +758,8 @@ Scope {
                                         scale: isThisSubHovered ? 1.05 : 1.0
                                         Behavior on scale { NumberAnimation { duration: 180 } }
 
-                                        width: 248
-                                        height: 154
+                                        width: 138
+                                        height: 88
                                         opacity: (depth === 0 || isThisSubHovered) ? 1.0 : (depth === 1 ? (clusterWrapper.isHovered ? 0.94 : 0.84) : (clusterWrapper.isHovered ? 0.88 : 0.72))
                                         Behavior on opacity { NumberAnimation { duration: 180 } }
 
@@ -892,7 +892,7 @@ Scope {
                                             required property int index
                                             z: 30 - index
 
-                                            width: 32; height: 32; radius: 8
+                                            width: 26; height: 26; radius: 7
                                             color: Qt.rgba(0.12, 0.12, 0.15, 0.95)
                                             border.width: 1
                                             border.color: Qt.rgba(1, 1, 1, 0.35)
