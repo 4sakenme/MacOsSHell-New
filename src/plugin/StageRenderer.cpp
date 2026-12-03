@@ -27,7 +27,7 @@ using namespace Render::GL;
 
 namespace {
 
-constexpr float STAGE_ANIM_MS = 480.0f;
+constexpr float STAGE_ANIM_MS = 320.0f;
 constexpr float HOLD_MS       = 380.0f;
 
 // Cubic-bezier(0.22, 1.0, 0.36, 1.0) — authentic macOS Stage Manager spring curve
@@ -91,11 +91,19 @@ void main() {
         return;
     }
 
-    // Rounded corners SDF
+    // Rounded corners SDF + soft ambient drop shadow + 1px translucent inner rim
     vec2 cardCenter = vec2(0.5, 0.5);
     vec2 halfSize = u_dstBox.zw * 0.5;
     vec2 p = (vec2(local.x, cy) - cardCenter) * u_dstBox.zw;
     float d = roundedBoxSDF(p, halfSize, u_radius);
+
+    // Soft ambient shadow outside card edge
+    if (d > 1.0) {
+        float shadow = exp(-max(d - 1.0, 0.0) * 0.14) * 0.45 * u_alpha * u_tilt;
+        fragColor = vec4(0.0, 0.0, 0.0, shadow);
+        return;
+    }
+
     float aa = 1.0 - smoothstep(-1.0, 1.0, d);
     if (aa <= 0.001) {
         fragColor = vec4(0.0);
@@ -106,6 +114,11 @@ void main() {
     vec2 srcPx = u_inBox.xy + vec2(local.x, cy) * u_inBox.zw;
     vec2 texUv = (srcPx - u_inBox.xy) / max(u_inBox.zw, vec2(1.0));
     vec4 c = texture(tex, texUv);
+
+    // 1px translucent inner rim highlight
+    float rimMask = smoothstep(-2.2, -0.8, d) * (1.0 - smoothstep(-0.8, 0.2, d));
+    c.rgb = mix(c.rgb, vec3(1.0), rimMask * 0.18 * u_tilt);
+
     c *= aa * u_alpha;
     fragColor = c;
 }
@@ -138,8 +151,8 @@ GLuint fbId(const SP<Render::IFramebuffer>& fb) {
 
 class CStageFlyTransformer : public Render::IWindowTransformer {
   public:
-    CStageFlyTransformer(PHLWINDOWREF win, bool flyingOut, const CBox& stripSlotGlobal)
-        : m_window(win), m_flyingOut(flyingOut), m_stripSlot(stripSlotGlobal), m_start(Clock::now()) {}
+    CStageFlyTransformer(PHLWINDOWREF win, bool flyingOut, const CBox& stripSlotGlobal, bool desktopReveal = false)
+        : m_window(win), m_flyingOut(flyingOut), m_desktopReveal(desktopReveal), m_stripSlot(stripSlotGlobal), m_start(Clock::now()) {}
 
     void restart(bool flyingOut, const CBox& stripSlotGlobal) {
         m_flyingOut = flyingOut;
@@ -208,16 +221,38 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
             return {.framebuffer = in.framebuffer, .box = in.box, .success = false};
 
         const float p = progress();
-        const float k = m_flyingOut ? p : (1.0f - p); // 0 = center, 1 = strip slot
+        const float k = m_flyingOut ? p : (1.0f - p); // 0 = center, 1 = strip slot / revealed
 
         const CBox fullPx = context.currentBox.copy().scale(scale);
-        const CBox slotPx = m_stripSlot.copy().translate(-mon->m_position).scale(scale);
+        CBox       dstPx;
+        float      tiltOut  = k;
+        float      alphaOut = 1.0f;
 
-        CBox dstPx;
-        dstPx.x = fullPx.x + (slotPx.x - fullPx.x) * k;
-        dstPx.y = fullPx.y + (slotPx.y - fullPx.y) * k;
-        dstPx.w = fullPx.w + (slotPx.w - fullPx.w) * k;
-        dstPx.h = fullPx.h + (slotPx.h - fullPx.h) * k;
+        if (m_desktopReveal) {
+            const float s = 1.0f + 0.05f * k;
+            const double dw = fullPx.w * s;
+            const double dh = fullPx.h * s;
+            dstPx.x = fullPx.x - (dw - fullPx.w) * 0.5;
+            dstPx.y = fullPx.y - (dh - fullPx.h) * 0.5;
+            dstPx.w = dw;
+            dstPx.h = dh;
+            tiltOut = 0.0f;
+            alphaOut = m_holding ? 0.0f : (1.0f - k);
+        } else {
+            const CBox slotPx = m_stripSlot.copy().translate(-mon->m_position).scale(scale);
+            dstPx.x = fullPx.x + (slotPx.x - fullPx.x) * k;
+            dstPx.y = fullPx.y + (slotPx.y - fullPx.y) * k;
+            dstPx.w = fullPx.w + (slotPx.w - fullPx.w) * k;
+            dstPx.h = fullPx.h + (slotPx.h - fullPx.h) * k;
+
+            if (m_holding) {
+                alphaOut = 0.0f;
+            } else if (m_flyingOut) {
+                alphaOut = k > 0.94f ? std::max(0.0f, 1.0f - (k - 0.94f) / 0.06f) : 1.0f;
+            } else {
+                alphaOut = std::min(1.0f, p / 0.06f);
+            }
+        }
 
         const Vector2D texSize = in.framebuffer->getTexture()->m_size;
         static constexpr std::array<float, 9> FULLSCREEN_PROJ = {
@@ -245,17 +280,9 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
         glUniform4f(s_uOutBox, static_cast<float>(canvas.x), static_cast<float>(canvas.y), static_cast<float>(canvas.w), static_cast<float>(canvas.h));
         glUniform4f(s_uInBox, static_cast<float>(in.box.x), static_cast<float>(in.box.y), static_cast<float>(texSize.x), static_cast<float>(texSize.y));
         glUniform4f(s_uDstBox, static_cast<float>(dstPx.x), static_cast<float>(dstPx.y), static_cast<float>(dstPx.w), static_cast<float>(dstPx.h));
-        glUniform1f(s_uTilt, k);
-        float alphaOut = 1.0f;
-        if (m_holding) {
-            alphaOut = 0.0f;
-        } else if (m_flyingOut) {
-            alphaOut = k > 0.94f ? std::max(0.0f, 1.0f - (k - 0.94f) / 0.06f) : 1.0f;
-        } else {
-            alphaOut = std::min(1.0f, p / 0.06f);
-        }
+        glUniform1f(s_uTilt, tiltOut);
         glUniform1f(s_uAlpha, alphaOut);
-        glUniform1f(s_uRadius, (14.0f + 4.0f * k) * scale);
+        glUniform1f(s_uRadius, 12.0f * scale);
 
         g_pHyprOpenGL->setActiveTexture(GL_TEXTURE0);
         in.framebuffer->getTexture()->bind();
@@ -268,7 +295,8 @@ class CStageFlyTransformer : public Render::IWindowTransformer {
     }
 
     PHLWINDOWREF m_window;
-    bool         m_flyingOut = true;
+    bool         m_flyingOut     = true;
+    bool         m_desktopReveal = false;
     CBox         m_stripSlot;
     CBox         m_lastBox;
     Clock::time_point m_start;
@@ -348,7 +376,7 @@ void finishAnim(CStageFlyTransformer* raw) {
     s_anims.erase(it);
 }
 
-void startAnim(const PHLWINDOW& win, bool flyingOut, const CBox& stripSlotGlobal, std::function<void(PHLWINDOW)> onComplete) {
+void startAnim(const PHLWINDOW& win, bool flyingOut, const CBox& stripSlotGlobal, std::function<void(PHLWINDOW)> onComplete, bool desktopReveal = false) {
     if (!win || !g_pEventLoopManager)
         return;
 
@@ -358,7 +386,7 @@ void startAnim(const PHLWINDOW& win, bool flyingOut, const CBox& stripSlotGlobal
         win->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
 
     auto& transformers = win->effects().transformers();
-    auto* raw          = transformers->emplace<CStageFlyTransformer>(PHLWINDOWREF{win}, flyingOut, stripSlotGlobal);
+    auto* raw          = transformers->emplace<CStageFlyTransformer>(PHLWINDOWREF{win}, flyingOut, stripSlotGlobal, desktopReveal);
     raw->m_lastBox     = win->getFullWindowBoundingBox();
 
     SStageAnim anim;
@@ -412,7 +440,13 @@ void CStageRenderer::flyOutToStrip(PHLWINDOW window, const CBox& stripSlotGlobal
 }
 
 void CStageRenderer::flyInFromStrip(PHLWINDOW window, const CBox& stripSlotGlobal) {
-    startAnim(window, false, stripSlotGlobal, nullptr);
+    startAnim(window, false, stripSlotGlobal, nullptr, false);
+}
+
+void CStageRenderer::flyDesktopReveal(PHLWINDOW window, bool hiding, std::function<void(PHLWINDOW)> onComplete) {
+    if (!window)
+        return;
+    startAnim(window, hiding, window->getFullWindowBoundingBox(), std::move(onComplete), true);
 }
 
 void CStageRenderer::cancelFor(PHLWINDOW window) {

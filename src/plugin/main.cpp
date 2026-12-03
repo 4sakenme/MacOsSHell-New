@@ -15,6 +15,38 @@ namespace {
 std::unique_ptr<MacNux::CIpcServer> g_ipc;
 
 std::string handleIpcCommand(const std::string& line) {
+    if (line.starts_with("{")) {
+        if (line.find("\"toggle_desktop_reveal\"") != std::string::npos) {
+            MacNux::CStageManager::toggleDesktopReveal();
+            return MacNux::CStageManager::stateJson();
+        }
+        if (line.find("\"toggle\"") != std::string::npos) {
+            MacNux::CStageManager::toggle();
+            return MacNux::CStageManager::stateJson();
+        }
+        if (line.find("\"focus_group\"") != std::string::npos) {
+            auto p = line.find("\"id\"");
+            if (p != std::string::npos) {
+                auto c = line.find(':', p);
+                if (c != std::string::npos) {
+                    std::string rest = line.substr(c + 1);
+                    std::string digits;
+                    for (char ch : rest) {
+                        if (ch >= '0' && ch <= '9')
+                            digits.push_back(ch);
+                        else if (!digits.empty())
+                            break;
+                    }
+                    if (!digits.empty()) {
+                        int gid = std::stoi(digits);
+                        bool ok = MacNux::CStageManager::activateGroup(gid);
+                        return ok ? "{\"ok\":true}" : "{\"ok\":false}";
+                    }
+                }
+            }
+            return "{\"ok\":false}";
+        }
+    }
     if (line == "toggle_stage_manager") {
         MacNux::CStageManager::toggle();
         return MacNux::CStageManager::stateJson();

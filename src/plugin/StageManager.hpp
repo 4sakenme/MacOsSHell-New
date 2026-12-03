@@ -33,6 +33,7 @@ class CStageManager {
     static bool activateGroup(int groupId, std::optional<CBox> clickedSlot = std::nullopt);
     static bool activateByAddress(const std::string& addrHex);
     static bool groupIntoActive(const std::string& addrHex);
+    static void toggleDesktopReveal();
     static std::string stateJson();
 
   private:
@@ -41,6 +42,7 @@ class CStageManager {
     static void onWindowActive(PHLWINDOW w);
     static void onWorkspaceActive(PHLWORKSPACE ws);
     static void onMouseMove(const Vector2D& pos);
+    static void onMouseButton(uint32_t button, uint32_t state);
 
     static bool        isManagedWindow(const PHLWINDOW& w);
     static std::string addrOf(const PHLWINDOW& w);
@@ -51,10 +53,11 @@ class CStageManager {
     static void        broadcastGroups();
     static void        updateAutoHide();
 
-    static inline bool                                   s_enabled     = true;
-    static inline bool                                   s_autoHidden  = false;
-    static inline bool                                   s_switching   = false;
-    static inline int                                    s_nextGroupId = 1;
+    static inline bool                                   s_enabled          = true;
+    static inline bool                                   s_autoHidden       = false;
+    static inline bool                                   s_switching        = false;
+    static inline bool                                   s_desktopRevealed  = false;
+    static inline int                                    s_nextGroupId      = 1;
     static inline std::string                            s_currentWs   = "1";
     static inline CIpcServer*                            s_ipc         = nullptr;
     static inline std::vector<SStageGroup>               s_groups;
@@ -66,6 +69,7 @@ class CStageManager {
     static inline CHyprSignalListener s_activeListener;
     static inline CHyprSignalListener s_wsListener;
     static inline CHyprSignalListener s_mouseListener;
+    static inline CHyprSignalListener s_mouseBtnListener;
 };
 
 } // namespace MacNux

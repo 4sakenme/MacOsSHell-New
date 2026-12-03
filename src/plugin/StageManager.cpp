@@ -169,8 +169,11 @@ void CStageManager::init(CIpcServer* ipc) {
     s_openListener   = Event::bus()->m_events.window.openLate.listen([](PHLWINDOW w) { onWindowOpen(w); });
     s_closeListener  = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) { onWindowClose(w); });
     s_activeListener = Event::bus()->m_events.window.active.listen([](PHLWINDOW w, Desktop::eFocusReason) { onWindowActive(w); });
-    s_wsListener     = Event::bus()->m_events.workspace.active.listen([](PHLWORKSPACE ws) { onWorkspaceActive(ws); });
-    s_mouseListener  = Event::bus()->m_events.input.mouse.move.listen([](Vector2D pos, Event::SCallbackInfo&) { onMouseMove(pos); });
+    s_wsListener       = Event::bus()->m_events.workspace.active.listen([](PHLWORKSPACE ws) { onWorkspaceActive(ws); });
+    s_mouseListener    = Event::bus()->m_events.input.mouse.move.listen([](Vector2D pos, Event::SCallbackInfo&) { onMouseMove(pos); });
+    s_mouseBtnListener = Event::bus()->m_events.input.mouse.button.listen([](const IPointer::SButtonEvent& ev, Event::SCallbackInfo&) {
+        onMouseButton(ev.button, static_cast<uint32_t>(ev.state));
+    });
 }
 
 void CStageManager::shutdown() {
@@ -179,6 +182,7 @@ void CStageManager::shutdown() {
     s_activeListener.reset();
     s_wsListener.reset();
     s_mouseListener.reset();
+    s_mouseBtnListener.reset();
 
     s_groups.clear();
     s_activeGroupByWs.clear();
@@ -274,6 +278,9 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
     if (targetIt == s_groups.end())
         return false;
 
+    if (s_desktopRevealed)
+        s_desktopRevealed = false;
+
     const std::string wsKey = targetIt->homeWs;
     int               curActiveId = s_activeGroupByWs.contains(wsKey) ? s_activeGroupByWs[wsKey] : 0;
     if (targetIt->groupId == curActiveId)
@@ -313,14 +320,13 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
         }
     }
 
-    // 2. Unpark incoming group onto its home workspace and expand smoothly out of that exact slot
+    // 2. Unpark incoming group onto its home workspace, raise Z-order above outgoing, and glide in
     unparkGroup(incoming, ws);
     PHLWINDOW primaryWin;
     for (const auto& wr : incoming.windows) {
         if (auto w = wr.lock()) {
             if (!primaryWin)
                 primaryWin = w;
-            CStageRenderer::flyInFromStrip(w, slot);
         }
     }
     if (primaryWin) {
@@ -329,6 +335,10 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
             std::format("hl.dsp.focus({{ window = \"address:{}\" }})", a),
             std::format("focuswindow address:{}", a));
         dispatchCmd("hl.dsp.window.bring_to_top()", "bringactivetotop");
+    }
+    for (const auto& wr : incoming.windows) {
+        if (auto w = wr.lock())
+            CStageRenderer::flyInFromStrip(w, slot);
     }
 
     s_activeGroupByWs[wsKey] = groupId;
@@ -576,6 +586,85 @@ void CStageManager::onMouseMove(const Vector2D& pos) {
     } else if (pos.x > mx + 170.0) {
         updateAutoHide();
     }
+}
+
+void CStageManager::toggleDesktopReveal() {
+    if (!s_enabled)
+        return;
+    pruneDead();
+    const std::string wsKey       = currentNormalWs();
+    int               curActiveId = s_activeGroupByWs.contains(wsKey) ? s_activeGroupByWs[wsKey] : 0;
+    auto              actIt       = std::find_if(s_groups.begin(), s_groups.end(), [curActiveId, &wsKey](const SStageGroup& g) {
+        return g.groupId == curActiveId && g.homeWs == wsKey;
+    });
+    if (actIt == s_groups.end())
+        return;
+
+    s_desktopRevealed = !s_desktopRevealed;
+    if (s_desktopRevealed) {
+        for (const auto& wr : actIt->windows) {
+            if (auto w = wr.lock(); w && w->mapped()) {
+                CStageRenderer::flushAndCancelFor(w);
+                CStageRenderer::flyDesktopReveal(w, true, [](PHLWINDOW win) {
+                    if (!win || !win->mapped())
+                        return;
+                    std::string a = std::format("0x{:x}", reinterpret_cast<uintptr_t>(win.get()));
+                    dispatchCmd(
+                        std::format("hl.dsp.window.move({{ workspace = \"special:stage_desktop\", follow = false, window = \"address:{}\" }})", a),
+                        std::format("movetoworkspacesilent special:stage_desktop,address:{}", a));
+                });
+            }
+        }
+    } else {
+        auto ws = findWorkspaceByName(wsKey);
+        unparkGroup(*actIt, ws);
+        for (const auto& wr : actIt->windows) {
+            if (auto w = wr.lock(); w && w->mapped())
+                CStageRenderer::flyDesktopReveal(w, false, nullptr);
+        }
+        if (!actIt->windows.empty()) {
+            if (auto pw = actIt->windows.front().lock()) {
+                std::string a = addrOf(pw);
+                dispatchCmd(std::format("hl.dsp.focus({{ window = \"address:{}\" }})", a),
+                            std::format("focuswindow address:{}", a));
+                dispatchCmd("hl.dsp.window.bring_to_top()", "bringactivetotop");
+            }
+        }
+    }
+    if (s_ipc)
+        s_ipc->broadcast(std::format("{{\"event\":\"desktop_revealed\",\"revealed\":{}}}", s_desktopRevealed ? "true" : "false"));
+}
+
+void CStageManager::onMouseButton(uint32_t button, uint32_t state) {
+    // Left click press (BTN_LEFT = 272, WL_POINTER_BUTTON_STATE_PRESSED = 1)
+    if (!s_enabled || button != 272 || state != 1 || !g_pInputManager)
+        return;
+
+    auto mon = Desktop::focusState()->monitor();
+    if (!mon)
+        return;
+    Vector2D pos = g_pInputManager->getMouseCoordsInternal();
+    // Ignore top Menu Bar, bottom Dock, and left Stage strip
+    if (pos.x <= mon->m_position.x + 175.0 ||
+        pos.y <= mon->m_position.y + 34.0 ||
+        pos.y >= mon->m_position.y + mon->m_size.y - 84.0)
+        return;
+
+    // Check if click landed on any mapped window on current workspace
+    if (!s_desktopRevealed && Desktop::windowState()) {
+        std::string wsKey = currentNormalWs();
+        for (const auto& w : Desktop::windowState()->windows()) {
+            if (!w || !w->mapped() || w->isHidden())
+                continue;
+            if (w->m_workspace && w->m_workspace->addressableName() != wsKey)
+                continue;
+            CBox b = w->getWindowMainSurfaceBox();
+            if (pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h)
+                return;
+        }
+    }
+
+    toggleDesktopReveal();
 }
 
 void CStageManager::updateAutoHide() {

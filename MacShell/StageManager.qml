@@ -584,7 +584,7 @@ Scope {
                     var pt = clusterWrapper.mapToItem(win.contentItem, 0, 0);
                     var sx = (win.screen ? win.screen.x : 0) + pt.x;
                     var sy = (win.screen ? win.screen.y : 0) + pt.y;
-                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: 138, h: 88 });
+                    root.activateCluster(clusterWrapper.modelData, subIdx, { x: sx, y: sy, w: 136, h: 86 });
                 } else if (typeof swapOverlay !== "undefined" && swapOverlay) {
                     swapOverlay.startSwap(clusterWrapper, subIdx);
                 } else {
@@ -678,7 +678,7 @@ Scope {
                     id: cardsColumn
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 26
+                    spacing: 18
 
                     Repeater {
                         model: root.clusters
@@ -688,8 +688,8 @@ Scope {
                             required property var modelData
                             required property int index
 
-                            width: 250
-                            height: 185
+                            width: 156
+                            height: 98
                             z: isHovered ? 60 : (20 - index)
 
                             property int hoveredSubIndex: -1
@@ -699,8 +699,8 @@ Scope {
                             // ── 3D Cluster Stack Item (3D Perspective Skew & Hover Fan-out) ──
                             Item {
                                 id: stackContainer
-                                width: 138
-                                height: 88
+                                width: 136
+                                height: 86
 
                                 property real pK: 0.0016
 
@@ -726,10 +726,10 @@ Scope {
                                     Scale {
                                         origin.x: 0
                                         origin.y: stackContainer.height / 2
-                                        xScale: (clusterWrapper.isHovered ? 1.05 : 0.96) * (clusterWrapper.isTargetDrop ? 1.06 : 1.0)
+                                        xScale: (clusterWrapper.isHovered ? 1.06 : 1.0) * (clusterWrapper.isTargetDrop ? 1.06 : 1.0)
                                         yScale: xScale
-                                        Behavior on xScale { NumberAnimation { duration: 200 } }
-                                        Behavior on yScale { NumberAnimation { duration: 200 } }
+                                        Behavior on xScale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        Behavior on yScale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                     }
                                 ]
 
@@ -747,17 +747,17 @@ Scope {
                                         readonly property bool isThisSubHovered: clusterWrapper.hoveredSubIndex === index
                                         z: isThisSubHovered ? 45 : (10 - depth)
 
-                                        // Sub-app hover peek / fan-out: background cards fan out gracefully when hovered
-                                        x: depth * (clusterWrapper.isHovered ? 26 : 12) + (isThisSubHovered && depth > 0 ? 34 : 0)
-                                        y: -depth * (clusterWrapper.isHovered ? 14 : 7) - (isThisSubHovered && depth > 0 ? 10 : 0)
-                                        Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                                        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                        // Sub-app hover peek / fan-out: background cards stagger by dx=+12, dy=-8, scale=0.93
+                                        x: depth * (clusterWrapper.isHovered ? 20 : 12) + (isThisSubHovered && depth > 0 ? 24 : 0)
+                                        y: -depth * (clusterWrapper.isHovered ? 12 : 8) - (isThisSubHovered && depth > 0 ? 8 : 0)
+                                        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                        Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                                        scale: isThisSubHovered ? 1.05 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: 180 } }
+                                        scale: isThisSubHovered ? 1.05 : Math.pow(0.93, depth)
+                                        Behavior on scale { NumberAnimation { duration: 160 } }
 
-                                        width: 138
-                                        height: 88
+                                        width: 136
+                                        height: 86
                                         opacity: (depth === 0 || isThisSubHovered) ? 1.0 : (depth === 1 ? (clusterWrapper.isHovered ? 0.94 : 0.84) : (clusterWrapper.isHovered ? 0.88 : 0.72))
                                         Behavior on opacity { NumberAnimation { duration: 180 } }
 
@@ -890,10 +890,10 @@ Scope {
                                             required property int index
                                             z: 30 - index
 
-                                            width: 26; height: 26; radius: 7
+                                            width: 32; height: 32; radius: 8
                                             color: Qt.rgba(0.12, 0.12, 0.15, 0.95)
                                             border.width: 1
-                                            border.color: Qt.rgba(1, 1, 1, 0.35)
+                                            border.color: Qt.rgba(1, 1, 1, 0.18)
                                             scale: clusterWrapper.isHovered ? 1.12 : 1.0
                                             Behavior on scale { NumberAnimation { duration: 200 } }
 
