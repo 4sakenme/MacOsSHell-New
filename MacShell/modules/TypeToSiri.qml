@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -17,36 +16,25 @@ Scope {
     property string response: ""
     property bool isThinking: false
 
-    // Smooth open/close animation
+    readonly property bool showExpanded: root.response !== "" || root.isThinking
+
+    // Dynamic Island spring morph progress
     property real animProgress: 0.0
     Behavior on animProgress {
         NumberAnimation {
-            duration: root.isOpen ? 280 : 220
-            easing.type: Easing.OutCubic
+            duration: root.isOpen ? 460 : 260
+            easing.type: root.isOpen ? Easing.OutBack : Easing.InCubic
+            easing.overshoot: 0.9
         }
     }
 
-    // Running clock for GLSL flowing border animation (Only runs when open)
+    // Running clock for GLSL flowing border animation (only runs when open or animating)
     property real animTime: 0.0
     FrameAnimation {
-        running: root.isOpen && root.animProgress > 0.001
+        running: root.isOpen || root.animProgress > 0.001
         onTriggered: {
             root.animTime += 0.016;
             if (root.animTime > 10000.0) root.animTime = 0.0;
-        }
-    }
-
-    onIsOpenChanged: {
-        animProgress = isOpen ? 1.0 : 0.0;
-        if (isOpen) {
-            if (edgeGlow) {
-                edgeGlow.active = true;
-                if (edgeGlow.siriState === "idle") {
-                    edgeGlow.siriState = "listening";
-                }
-            }
-        } else {
-            isThinking = false;
         }
     }
 
@@ -121,192 +109,145 @@ Scope {
 
             visible: root.isOpen || root.animProgress > 0.001
 
-            // Click-through everywhere EXCEPT the pill and response popup
+            // Click-through everywhere EXCEPT the Dynamic Island container
             mask: Region {
                 item: root.isOpen ? pillContainer : emptyMask
             }
             Item { id: emptyMask; width: 0; height: 0 }
 
-            // Click outside pill to dismiss
+            // Click outside island to dismiss
             MouseArea {
                 anchors.fill: parent
                 z: 0
                 onClicked: root.close()
             }
 
-            // ── DRAGGABLE FLOATING CONTAINER (Bottom-Centered, 110px above Dock) ──
+            // Drag offset tracking (reset on close)
+            QtObject {
+                id: dragOffset
+                property real x: 0
+                property real y: 0
+            }
+
+            Connections {
+                target: root
+                function onIsOpenChanged() {
+                    root.animProgress = root.isOpen ? 1.0 : 0.0;
+                    if (root.isOpen) {
+                        if (root.edgeGlow) {
+                            root.edgeGlow.active = true;
+                            if (root.edgeGlow.siriState === "idle") {
+                                root.edgeGlow.siriState = "listening";
+                            }
+                        }
+                    } else {
+                        root.isThinking = false;
+                        dragOffset.x = 0;
+                        dragOffset.y = 0;
+                    }
+                }
+            }
+
+            // ── TOP-CENTERED DYNAMIC ISLAND CONTAINER ──────────────────
             Item {
                 id: pillContainer
                 z: 10
 
-                // Centered horizontally, 110px above screen bottom (above Dock)
-                width: 380
-                height: 44 + (bubbleBox.visible ? (bubbleBox.height + 10) : 0)
+                property real targetWidth: root.showExpanded ? 460 : 420
+                property real expandedBodyHeight: root.showExpanded
+                    ? (root.response !== ""
+                        ? Math.min(240, Math.max(76, responseContent.implicitHeight + 52))
+                        : 88)
+                    : 0
+                property real targetHeight: 48 + (root.showExpanded ? expandedBodyHeight + 1 : 0)
+
+                property real morphedWidth: targetWidth
+                Behavior on morphedWidth {
+                    NumberAnimation { duration: 360; easing.type: Easing.OutQuint }
+                }
+
+                property real morphedHeight: targetHeight
+                Behavior on morphedHeight {
+                    NumberAnimation { duration: 360; easing.type: Easing.OutQuint }
+                }
+
+                readonly property real clampedProgress: Math.max(0.0, root.animProgress)
+
+                width: 120 + (morphedWidth - 120) * clampedProgress
+                height: 30 + (morphedHeight - 30) * clampedProgress
 
                 x: (win.width - width) / 2 + dragOffset.x
-                y: (win.height - 44 - 110) - (bubbleBox.visible ? (bubbleBox.height + 10) : 0) + dragOffset.y
+                y: 4 + 32 * clampedProgress + dragOffset.y
 
-                // Drag offset tracking
-                QtObject {
-                    id: dragOffset
-                    property real x: 0
-                    property real y: 0
-                }
+                opacity: Math.max(0.0, Math.min(1.0, root.animProgress * 2.4))
 
-                // Opacity & Scale entrance animation
-                opacity: root.animProgress
-                scale: 0.95 + 0.05 * root.animProgress
-
-                // ── 1. POPUP PHẢN HỒI (NẰM NGAY PHÍA TRÊN THANH VIÊN THUỐC) ──
+                // ── UNIFIED DARK LIQUID GLASS ISLAND SHELL ─────────────
                 Item {
-                    id: bubbleBox
-                    anchors.bottom: pillBox.top
-                    anchors.bottomMargin: 10
-                    width: parent.width
-                    height: Math.min(260, Math.max(68, bubbleCol.implicitHeight + 24))
-                    visible: root.response !== "" || root.isThinking
-                    z: 5
+                    id: islandShell
+                    anchors.fill: parent
 
-                    // Glass Bubble Background (#E6121318 deep black glass)
+                    property real islandRadius: root.showExpanded ? 26 : Math.min(24, height * 0.5)
+                    Behavior on islandRadius {
+                        NumberAnimation { duration: 320; easing.type: Easing.OutQuint }
+                    }
+
+                    // Lightweight soft ambient shadow (zero FBO overhead)
                     Rectangle {
                         anchors.fill: parent
-                        radius: 16
-                        color: Qt.rgba(0.07, 0.075, 0.095, 0.90)
-                        border.color: Qt.rgba(1, 1, 1, 0.14)
-                        border.width: 1
-
-                        // Inner specular highlight
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 1
-                            height: 16
-                            radius: 16
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.09) }
-                                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.00) }
-                            }
-                        }
+                        anchors.margins: -4
+                        anchors.topMargin: 2
+                        anchors.bottomMargin: -10
+                        radius: islandShell.islandRadius + 4
+                        color: Qt.rgba(0, 0, 0, 0.34)
+                        z: 0
                     }
 
-                    Column {
-                        id: bubbleCol
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 8
-
-                        // Header
-                        Item {
-                            width: parent.width
-                            height: 16
-
-                            Row {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 6
-
-                                Text {
-                                    text: "✨"
-                                    font.pixelSize: 11
-                                }
-
-                                Text {
-                                    text: "Apple Intelligence"
-                                    color: "#00F0FF"
-                                    font.family: "Open Runde"
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                }
-                            }
-
-                            Text {
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "✕"
-                                color: Qt.rgba(1, 1, 1, 0.45)
-                                font.pixelSize: 11
-
-                                TapHandler {
-                                    onTapped: root.response = ""
-                                }
-                            }
-                        }
-
-                        // Scrollable response text
-                        Flickable {
-                            width: parent.width
-                            height: Math.min(200, responseContent.implicitHeight)
-                            contentWidth: width
-                            contentHeight: responseContent.implicitHeight
-                            clip: true
-
-                            Text {
-                                id: responseContent
-                                width: parent.width
-                                text: root.response !== "" ? root.response : I18n.tr("Thinking and analyzing...")
-                                color: "white"
-                                font.family: "Open Runde"
-                                font.pixelSize: 13
-                                lineHeight: 1.35
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-                    }
-                }
-
-                // ── 2. MINIMAL LIQUID GLASS PILL BAR (Height: 44px, Width: 380px) ──
-                Item {
-                    id: pillBox
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 44
-                    z: 10
-
-                    // Flowing Gradient Border Shader Effect (1px thin Apple Intelligence shimmer)
+                    // Apple Intelligence flowing gradient border
                     ShaderEffect {
                         id: flowingBorder
                         anchors.fill: parent
-                        anchors.margins: -1.0
+                        anchors.margins: -1.5
+                        z: 1
 
                         fragmentShader: Qt.resolvedUrl("flowingborder.frag.qsb")
 
                         property vector2d itemSize: Qt.vector2d(width, height)
                         property real u_time: root.animTime
-                        property real borderWidth: 1.2
-                        property real borderRadius: height * 0.5
+                        property real borderWidth: root.isThinking ? 1.8 : 1.3
+                        property real borderRadius: islandShell.islandRadius + 1.5
                         property real isThinking: root.isThinking ? 1.0 : 0.0
                     }
 
-                    // Main Glass Pill Background (#E6121318 deep black glass)
+                    // Deep obsidian Liquid Glass body
                     Rectangle {
-                        id: glassBg
+                        id: glassBody
                         anchors.fill: parent
-                        radius: height / 2
-                        color: Qt.rgba(0.07, 0.075, 0.095, 0.90)
+                        radius: islandShell.islandRadius
+                        color: Qt.rgba(0.04, 0.045, 0.065, 0.94)
                         border.color: Qt.rgba(1, 1, 1, 0.16)
                         border.width: 1
+                        z: 2
 
-                        // Inner subtle specular highlight at top
+                        // Top inner glass specular highlight
                         Rectangle {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.margins: 1
-                            height: 20
-                            radius: height / 2
+                            height: 22
+                            radius: islandShell.islandRadius
                             gradient: Gradient {
-                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.10) }
+                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.11) }
                                 GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.00) }
                             }
                         }
                     }
 
-                    // MouseArea for dragging the entire pill window
+                    // Drag handler for repositioning the island
                     MouseArea {
                         id: dragHandler
                         anchors.fill: parent
-                        z: 1
+                        z: 3
 
                         property real startMouseX: 0
                         property real startMouseY: 0
@@ -333,118 +274,267 @@ Scope {
                         onCanceled: isDragging = false
                     }
 
-                    // Content Row: Dynamic SiriOrb Icon (28x28) + TextInput + Action Button
-                    Row {
+                    // ── UNIFIED INNER CONTENT ──────────────────────────
+                    Item {
+                        id: contentWrapper
                         anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 10
-                        spacing: 8
                         z: 10
+                        opacity: Math.max(0.0, Math.min(1.0, (root.animProgress - 0.30) / 0.55))
 
-                        // Dynamic 3D Fluid Plasma SiriOrb (28x28px)
-                        SiriOrb {
-                            id: siriOrbIcon
-                            active: root.isOpen || root.animProgress > 0.001
-                            width: 28; height: 28
-                            anchors.verticalCenter: parent.verticalCenter
-                            isProcessing: root.isThinking || (root.edgeGlow && root.edgeGlow.siriState === "speaking")
-                            audioLevel: root.edgeGlow ? root.edgeGlow.effectiveAudioLevel : 0.0
-                        }
-
-                        // Text Input Field (Dual Mode: Voice Stream & Type Input)
+                        // ── 1. TOP EXPANDED REGION (THINKING / RESPONSE) ──
                         Item {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - siriOrbIcon.width - actionBtn.width - 26
-                            height: parent.height
+                            id: expandedArea
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: dividerLine.top
+                            clip: true
+                            visible: root.showExpanded
 
-                            TextInput {
-                                id: mainInput
-                                anchors.fill: parent
-                                verticalAlignment: TextInput.AlignVCenter
-                                clip: true
+                            // Thinking / Listening Orb View
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 12
+                                visible: root.isThinking && root.response === ""
 
-                                font.family: "Open Runde"
-                                font.pixelSize: 13
-                                font.weight: Font.Normal
-                                color: "white"
-                                selectionColor: "#00F0FF"
-                                selectedTextColor: "#000000"
-
-                                // Voice Streaming: Stream STT text automatically into input
-                                Connections {
-                                    target: root
-                                    function onPromptChanged() {
-                                        if (root.prompt !== "") {
-                                            mainInput.text = root.prompt;
-                                            mainInput.cursorPosition = mainInput.text.length;
-                                        }
-                                    }
-                                    function onIsOpenChanged() {
-                                        if (root.isOpen) {
-                                            inputFocusTimer.restart();
-                                        }
-                                    }
-                                }
-
-                                Timer {
-                                    id: inputFocusTimer
-                                    interval: 80
-                                    repeat: false
-                                    onTriggered: mainInput.forceActiveFocus()
+                                SiriOrb {
+                                    active: root.isOpen || root.animProgress > 0.001
+                                    width: 44
+                                    height: 44
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    isProcessing: true
+                                    audioLevel: root.edgeGlow ? root.edgeGlow.effectiveAudioLevel : 0.35
                                 }
 
                                 Text {
-                                    anchors.fill: parent
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: I18n.tr("Ask Siri or type a command...")
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: I18n.tr("Thinking and analyzing...")
                                     font.family: "Open Runde"
                                     font.pixelSize: 13
-                                    color: Qt.rgba(1, 1, 1, 0.38)
-                                    visible: mainInput.text.length === 0 && !mainInput.inputMethodComposing
+                                    font.weight: Font.Medium
+                                    color: Qt.rgba(1, 1, 1, 0.78)
                                 }
+                            }
 
-                                Keys.onReturnPressed: {
-                                    if (mainInput.text.trim() !== "") {
-                                        var q = mainInput.text;
-                                        mainInput.text = "";
-                                        root.ask(q);
+                            // Response Card View
+                            Column {
+                                anchors.fill: parent
+                                anchors.leftMargin: 16
+                                anchors.rightMargin: 16
+                                anchors.topMargin: 12
+                                anchors.bottomMargin: 10
+                                spacing: 8
+                                visible: root.response !== ""
+
+                                // Header row
+                                Item {
+                                    width: parent.width
+                                    height: 18
+
+                                    Row {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 6
+
+                                        Text {
+                                            text: "✨"
+                                            font.pixelSize: 12
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+
+                                        Text {
+                                            text: "Apple Intelligence"
+                                            color: "#7CE8FF"
+                                            font.family: "Open Runde"
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        width: 20
+                                        height: 20
+                                        radius: 10
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: clearHover.hovered ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.07)
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "✕"
+                                            color: Qt.rgba(1, 1, 1, 0.65)
+                                            font.pixelSize: 11
+                                        }
+
+                                        HoverHandler { id: clearHover }
+                                        TapHandler {
+                                            onTapped: root.response = ""
+                                        }
                                     }
                                 }
 
-                                Keys.onEscapePressed: {
-                                    root.close();
+                                // Scrollable response text
+                                Flickable {
+                                    width: parent.width
+                                    height: Math.max(24, parent.height - 26)
+                                    contentWidth: width
+                                    contentHeight: responseContent.implicitHeight
+                                    clip: true
+
+                                    Text {
+                                        id: responseContent
+                                        width: parent.width
+                                        text: root.response
+                                        color: "white"
+                                        font.family: "Open Runde"
+                                        font.pixelSize: 14
+                                        lineHeight: 1.38
+                                        wrapMode: Text.WordWrap
+                                    }
                                 }
                             }
                         }
 
-                        // Action Button (Send / Close)
+                        // ── 2. HAIRLINE DIVIDER ────────────────────────
                         Rectangle {
-                            id: actionBtn
-                            width: 24; height: 24; radius: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: btnHover.hovered ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(1, 1, 1, 0.08)
-                            border.color: Qt.rgba(1, 1, 1, 0.12)
-                            border.width: 1
+                            id: dividerLine
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.bottom: inputRow.top
+                            height: root.showExpanded ? 1 : 0
+                            visible: root.showExpanded
+                            color: Qt.rgba(1, 1, 1, 0.09)
+                        }
 
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.isThinking ? "⋯" : (mainInput.text.length > 0 ? "↑" : "✕")
-                                color: "white"
-                                font.family: "Open Runde"
-                                font.pixelSize: 12
-                                font.weight: Font.Bold
-                            }
+                        // ── 3. BOTTOM "ASK SIRI" INPUT ROW (48px) ──────
+                        Item {
+                            id: inputRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 48
 
-                            HoverHandler { id: btnHover }
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 10
 
-                            TapHandler {
-                                onTapped: {
-                                    if (mainInput.text.length > 0) {
-                                        var q = mainInput.text;
-                                        mainInput.text = "";
-                                        root.ask(q);
-                                    } else {
-                                        root.close();
+                                // Dynamic SiriOrb (28x28)
+                                SiriOrb {
+                                    id: siriOrbIcon
+                                    active: root.isOpen || root.animProgress > 0.001
+                                    width: 28
+                                    height: 28
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    isProcessing: root.isThinking || (root.edgeGlow && root.edgeGlow.siriState === "speaking")
+                                    audioLevel: root.edgeGlow ? root.edgeGlow.effectiveAudioLevel : 0.0
+                                }
+
+                                // Text Input Field
+                                Item {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - siriOrbIcon.width - actionBtn.width - 20
+                                    height: parent.height
+
+                                    TextInput {
+                                        id: mainInput
+                                        anchors.fill: parent
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        clip: true
+
+                                        font.family: "Open Runde"
+                                        font.pixelSize: 14
+                                        font.weight: Font.Normal
+                                        color: "white"
+                                        selectionColor: "#00F0FF"
+                                        selectedTextColor: "#000000"
+
+                                        Connections {
+                                            target: root
+                                            function onPromptChanged() {
+                                                if (root.prompt !== "") {
+                                                    mainInput.text = root.prompt;
+                                                    mainInput.cursorPosition = mainInput.text.length;
+                                                }
+                                            }
+                                            function onIsOpenChanged() {
+                                                if (root.isOpen) {
+                                                    inputFocusTimer.restart();
+                                                }
+                                            }
+                                        }
+
+                                        Timer {
+                                            id: inputFocusTimer
+                                            interval: 90
+                                            repeat: false
+                                            onTriggered: mainInput.forceActiveFocus()
+                                        }
+
+                                        Text {
+                                            anchors.fill: parent
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: I18n.tr("Ask Siri")
+                                            font.family: "Open Runde"
+                                            font.pixelSize: 14
+                                            color: Qt.rgba(1, 1, 1, 0.45)
+                                            visible: mainInput.text.length === 0 && !mainInput.inputMethodComposing
+                                        }
+
+                                        Keys.onReturnPressed: {
+                                            if (mainInput.text.trim() !== "") {
+                                                var q = mainInput.text;
+                                                mainInput.text = "";
+                                                root.ask(q);
+                                            }
+                                        }
+
+                                        Keys.onEscapePressed: {
+                                            root.close();
+                                        }
+                                    }
+                                }
+
+                                // Circular Glass Action Button (Send / Thinking / Close)
+                                Rectangle {
+                                    id: actionBtn
+                                    width: 28
+                                    height: 28
+                                    radius: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: mainInput.text.length > 0
+                                        ? (btnHover.hovered ? Qt.rgba(0.22, 0.58, 1.0, 0.95) : Qt.rgba(0.14, 0.48, 0.98, 0.85))
+                                        : (btnHover.hovered ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.10))
+                                    border.color: mainInput.text.length > 0
+                                        ? Qt.rgba(0.55, 0.82, 1.0, 0.65)
+                                        : Qt.rgba(1, 1, 1, 0.14)
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: root.isThinking ? "⋯" : (mainInput.text.length > 0 ? "↑" : "✕")
+                                        color: "white"
+                                        font.family: "Open Runde"
+                                        font.pixelSize: 13
+                                        font.weight: Font.Bold
+                                    }
+
+                                    HoverHandler { id: btnHover }
+
+                                    TapHandler {
+                                        onTapped: {
+                                            if (mainInput.text.length > 0) {
+                                                var q = mainInput.text;
+                                                mainInput.text = "";
+                                                root.ask(q);
+                                            } else {
+                                                root.close();
+                                            }
+                                        }
                                     }
                                 }
                             }
