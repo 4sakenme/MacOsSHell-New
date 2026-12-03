@@ -63,11 +63,9 @@ Item {
         source: w.source
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        cache: false
-        sourceSize: Qt.size(Math.max(256, Math.round(w.width * 2)), Math.max(256, Math.round(w.height * 2)))
         smooth: true
         mipmap: false
-        cache: true
+        cache: false
         sourceSize.width: Math.ceil(Math.max(w.width, w.height) * 1.5)
         sourceSize.height: Math.ceil(Math.max(w.width, w.height) * 1.5)
         visible: status === Image.Ready
