@@ -97,7 +97,7 @@ void positionInStageArea(const PHLWINDOW& w, int cascadeIndex) {
     double stageW = std::max(400.0, mon->m_size.x - 196.0);
     double stageH = std::max(300.0, mon->m_size.y - 126.0);
 
-    CBox   cur = w->getFullWindowBoundingBox();
+    CBox   cur = w->getWindowMainSurfaceBox();
     double ww  = cur.w > 120.0 ? std::min(cur.w, stageW) : std::min(1260.0, stageW * 0.85);
     double wh  = cur.h > 100.0 ? std::min(cur.h, stageH) : std::min(820.0, stageH * 0.88);
     double wx  = stageL + std::max(0.0, (stageW - ww) * 0.5) + static_cast<double>(cascadeIndex) * 28.0;
@@ -230,19 +230,6 @@ void CStageManager::unparkGroup(const SStageGroup& grp, PHLWORKSPACE targetWs) {
             std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", wsName, a),
             std::format("movetoworkspacesilent {},address:{}", wsName, a));
         w->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
-        auto it = s_lastCenterGeo.find(reinterpret_cast<uintptr_t>(w.get()));
-        if (it != s_lastCenterGeo.end() && w->isFloating() && !it->second.empty()) {
-            dispatchCmd(
-                std::format("hl.dsp.window.resize({{ x = {}, y = {}, \"exact\", window = \"address:{}\" }})",
-                            static_cast<int>(it->second.w), static_cast<int>(it->second.h), a),
-                std::format("resizewindowpixel exact {} {},address:{}",
-                            static_cast<int>(it->second.w), static_cast<int>(it->second.h), a));
-            dispatchCmd(
-                std::format("hl.dsp.window.move({{ x = {}, y = {}, \"exact\", window = \"address:{}\" }})",
-                            static_cast<int>(it->second.x), static_cast<int>(it->second.y), a),
-                std::format("movewindowpixel exact {} {},address:{}",
-                            static_cast<int>(it->second.x), static_cast<int>(it->second.y), a));
-        }
     }
 }
 
@@ -346,6 +333,27 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
     if (s_ipc)
         s_ipc->broadcast(std::format("{{\"event\":\"active_group_changed\",\"groupId\":{}}}", groupId));
     return true;
+}
+
+bool CStageManager::activateByAddress(const std::string& addrHex) {
+    pruneDead();
+    std::string needle = lowercase(addrHex);
+    if (!needle.starts_with("0x"))
+        needle = "0x" + needle;
+
+    for (const auto& g : s_groups) {
+        for (const auto& wr : g.windows) {
+            if (auto w = wr.lock(); w && lowercase(addrOf(w)) == needle) {
+                if (g.homeWs != currentNormalWs()) {
+                    dispatchCmd(
+                        std::format("hl.dsp.focus({{ workspace = \"{}\" }})", g.homeWs),
+                        std::format("workspace {}", g.homeWs));
+                }
+                return activateGroup(g.groupId);
+            }
+        }
+    }
+    return false;
 }
 
 bool CStageManager::groupIntoActive(const std::string& addrHex) {
@@ -503,6 +511,10 @@ void CStageManager::onWindowActive(PHLWINDOW w) {
     for (const auto& g : s_groups) {
         for (const auto& wr : g.windows) {
             if (wr.lock() == w) {
+                if (w->m_workspace && w->m_workspace->addressableName().starts_with("special:stage_")) {
+                    activateGroup(g.groupId);
+                    return;
+                }
                 if (!s_activeGroupByWs.contains(g.homeWs) || s_activeGroupByWs[g.homeWs] != g.groupId) {
                     s_activeGroupByWs[g.homeWs] = g.groupId;
                     if (s_ipc)

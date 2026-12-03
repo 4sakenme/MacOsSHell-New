@@ -5124,12 +5124,19 @@ Scope {
     function focusTl(tl) {
         if (!tl) return;
         var addr = "";
+        var wsName = "";
         var v = Hyprland.toplevels.values;
         for (var i = 0; i < v.length; i++) {
             if (v[i].wayland === tl) {
                 addr = "0x" + String(v[i].address).replace(/^0x/, "");
+                wsName = (v[i].workspace && v[i].workspace.name) ? String(v[i].workspace.name)
+                       : ((v[i].lastIpcObject && v[i].lastIpcObject.workspace) ? String(v[i].lastIpcObject.workspace.name || "") : "");
                 break;
             }
+        }
+        if (addr !== "" && wsName.indexOf("special:stage_") === 0) {
+            Quickshell.execDetached(["python3", Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", ""), "activate_addr", addr]);
+            return;
         }
         if (addr !== "") {
             Hyprland.dispatch('hl.dsp.focus({ window = "address:' + addr + '" })');

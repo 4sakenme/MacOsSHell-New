@@ -984,38 +984,12 @@ Scope {
                                     pressPos = Qt.point(mouse.x, mouse.y);
                                     hasMoved = false;
                                     win.isDraggingProxyVisible = false;
-                                    if (clusterWrapper.modelData.windows.length > 0) {
-                                        win.draggingAddr = clusterWrapper.modelData.windows[0].address;
-                                        win.draggingWinObj = clusterWrapper.modelData.windows[0];
-                                    }
+                                    win.draggingAddr = "";
+                                    win.draggingWinObj = null;
                                 }
 
                                 onPositionChanged: (mouse) => {
-                                    var dx = Math.abs(mouse.x - pressPos.x);
-                                    var dy = Math.abs(mouse.y - pressPos.y);
-                                    if (!hasMoved && (dx > 28 || dy > 28)) {
-                                        hasMoved = true;
-                                        win.isDraggingProxyVisible = true;
-                                    }
-                                    if (hasMoved && win.draggingAddr !== "") {
-                                        var p2 = mapToItem(swapOverlay, mouse.x, mouse.y);
-                                        dragProxy.x = p2.x - 34;
-                                        dragProxy.y = p2.y - 34;
-
-                                        var posInCol = mapToItem(cardsColumn, mouse.x, mouse.y);
-                                        var targetId = "";
-                                        for (var i = 0; i < cardsColumn.children.length; i++) {
-                                            var item = cardsColumn.children[i];
-                                            if (!item || !item.modelData || !item.modelData.id) continue;
-                                            if (item.modelData.id === clusterWrapper.modelData.id) continue;
-                                            if (posInCol.x >= item.x - 25 && posInCol.x <= item.x + item.width + 25 &&
-                                                posInCol.y >= item.y - 10 && posInCol.y <= item.y + item.height + 10) {
-                                                targetId = item.modelData.id;
-                                                break;
-                                            }
-                                        }
-                                        win.hoverTargetClusterId = targetId;
-                                    }
+                                    // Disabled dragProxy/drag-merge so clicking never spawns a floating 2nd icon layer
                                 }
 
                                 onCanceled: {
@@ -1028,52 +1002,15 @@ Scope {
 
                                 onReleased: (mouse) => {
                                     win.isDraggingProxyVisible = false;
-                                    var droppedOnOther = false;
+                                    var clickedSubIdx = clusterWrapper.hoveredSubIndex >= 0 ? clusterWrapper.hoveredSubIndex : undefined;
+                                    var isAlreadyActive = root.isClusterActive(clusterWrapper.modelData);
 
-                                    if (hasMoved && win.draggingAddr !== "") {
-                                        var dropP = mapToItem(swapOverlay, mouse.x, mouse.y);
-                                        var targetId = win.hoverTargetClusterId;
-                                        if (!targetId) {
-                                            var posInCol = mapToItem(cardsColumn, mouse.x, mouse.y);
-                                            for (var i = 0; i < cardsColumn.children.length; i++) {
-                                                var item = cardsColumn.children[i];
-                                                if (!item || !item.modelData || !item.modelData.id) continue;
-                                                if (item.modelData.id === clusterWrapper.modelData.id) continue;
-                                                if (posInCol.x >= item.x - 35 && posInCol.x <= item.x + item.width + 35 &&
-                                                    posInCol.y >= item.y - 15 && posInCol.y <= item.y + item.height + 15) {
-                                                    targetId = item.modelData.id;
-                                                    break;
-                                                }
-                                            }
-                                        }
-
-                                        if (dropP.x > 300 || dropP.x < 0) {
-                                            // Dropped out onto desktop: detach into own cluster
-                                            droppedOnOther = true;
-                                            root.assignWindowToGroup(win.draggingAddr, null);
-                                        } else if (targetId && targetId !== clusterWrapper.modelData.id) {
-                                            // Merged into target cluster
-                                            droppedOnOther = true;
-                                            root.assignWindowToGroup(win.draggingAddr, targetId);
-                                        }
-                                    }
-
-                                    // If not dropped onto another target or desktop, treat as CLICK!
-                                    if (!droppedOnOther) {
-                                        var clickedSubIdx = clusterWrapper.hoveredSubIndex >= 0 ? clusterWrapper.hoveredSubIndex : undefined;
-                                        var isAlreadyActive = root.isClusterActive(clusterWrapper.modelData);
-
-                                        if ((mouse.modifiers & Qt.ShiftModifier) && !isAlreadyActive) {
-                                            root.groupClusterIntoActive(clusterWrapper.modelData, clickedSubIdx);
-                                        } else if (isAlreadyActive && clusterWrapper.modelData.windows.length > 1) {
-                                            // Cluster has >= 2 windows and is ALREADY active in the center:
-                                            // Repeated clicks trigger the Shuffle loop!
-                                            root.shuffleCluster(clusterWrapper.modelData, clickedSubIdx);
-                                        } else {
-                                            // Click 1 (or switching to inactive cluster):
-                                            // Trigger macOS App Set Swap Transition!
-                                            win.triggerSwap(clusterWrapper, clickedSubIdx);
-                                        }
+                                    if ((mouse.modifiers & Qt.ShiftModifier) && !isAlreadyActive) {
+                                        root.groupClusterIntoActive(clusterWrapper.modelData, clickedSubIdx);
+                                    } else if (isAlreadyActive && clusterWrapper.modelData.windows.length > 1) {
+                                        root.shuffleCluster(clusterWrapper.modelData, clickedSubIdx);
+                                    } else {
+                                        win.triggerSwap(clusterWrapper, clickedSubIdx);
                                     }
 
                                     win.draggingAddr = "";
@@ -1087,14 +1024,14 @@ Scope {
                 }
             }
 
-            // ── Floating Drag Proxy (follows cursor while dragging a thumbnail) ──
+            // ── Floating Drag Proxy (disabled) ──
             Rectangle {
                 id: dragProxy
                 width: 68; height: 68; radius: 16
                 color: Qt.rgba(0.12, 0.12, 0.16, 0.94)
                 border.width: 2
                 border.color: "#38bdf8"
-                visible: win.draggingAddr !== "" && win.isDraggingProxyVisible
+                visible: false
                 z: 200
 
                 layer.enabled: true

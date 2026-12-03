@@ -31,6 +31,7 @@ class CStageManager {
     static void toggle() { setEnabled(!s_enabled); }
 
     static bool activateGroup(int groupId, std::optional<CBox> clickedSlot = std::nullopt);
+    static bool activateByAddress(const std::string& addrHex);
     static bool groupIntoActive(const std::string& addrHex);
     static std::string stateJson();
 

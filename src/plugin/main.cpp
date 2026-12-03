@@ -45,6 +45,10 @@ std::string handleIpcCommand(const std::string& line) {
         bool ok = MacNux::CStageManager::activateGroup(gid, slot);
         return ok ? "{\"ok\":true}" : "{\"ok\":false}";
     }
+    if (line.starts_with("activate_addr ")) {
+        bool ok = MacNux::CStageManager::activateByAddress(line.substr(14));
+        return ok ? "{\"ok\":true}" : "{\"ok\":false}";
+    }
     if (line.starts_with("group_into_active ")) {
         bool ok = MacNux::CStageManager::groupIntoActive(line.substr(18));
         return ok ? "{\"ok\":true}" : "{\"ok\":false}";
