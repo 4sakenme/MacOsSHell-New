@@ -22,6 +22,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "modules"
+import "ai"
 import "CaptureGate.js" as CaptureGate
 
 ShellRoot {
@@ -439,8 +440,8 @@ ShellRoot {
     Installer { id: depsInstaller; hub: sharedHub }
     StageManager { id: stageManager; hub: sharedHub; enabled: macBar.stageManager && sharedHub.setupCompleted }
     SnapManager { id: snapManager; hub: sharedHub; enabled: macBar.windowSnap && sharedHub.setupCompleted }
-    SiriEdgeGlow { id: siriEdgeGlow; hub: sharedHub; typeToSiri: typeToSiri }
-    TypeToSiri { id: typeToSiri; edgeGlow: siriEdgeGlow }
+    SiriFloatingCard { id: siriFloatingCard; spotlightBar: spotlightAiBar }
+    SpotlightAiBar { id: spotlightAiBar; siriCard: siriFloatingCard }
     SetupAssistant { id: setupAssistant; hub: sharedHub; active: sharedHub.setupChecked && !sharedHub.setupCompleted }
 
     Component.onCompleted: {
@@ -468,49 +469,44 @@ ShellRoot {
     IpcHandler {
         target: "siri"
         function activate(on: bool) {
-            if (!on && typeToSiri && typeToSiri.isOpen) {
-                // Never auto-dismiss while user is typing in Type to Siri
+            if (!on && siriFloatingCard && siriFloatingCard.isOpen) {
                 return;
             }
-            siriEdgeGlow.active = on;
-            if (!on && typeToSiri) typeToSiri.close();
+            if (on) siriFloatingCard.open();
+            else siriFloatingCard.close();
         }
-        function toggle() {
-            if (siriEdgeGlow.active) {
-                siriEdgeGlow.dismiss();
-            } else {
-                siriEdgeGlow.active = true;
-            }
-        }
-        function space() { siriEdgeGlow.switchToType(); }
-        function toggle_type() { typeToSiri.toggle(); }
-        function open_type() { typeToSiri.open(); }
-        function close_type() { typeToSiri.close(); }
-        function ask(text: string) { typeToSiri.ask(text); }
+        function toggle() { siriFloatingCard.toggle(); }
+        function space() { siriFloatingCard.open(); }
+        function toggle_type() { siriFloatingCard.toggle(); }
+        function open_type() { siriFloatingCard.open(); }
+        function close_type() { siriFloatingCard.close(); }
+        function ask(text: string) { siriFloatingCard.ask(text); }
         function state(st: string) {
-            siriEdgeGlow.siriState = st;
+            siriFloatingCard.siriState = st;
             if (st === "thinking") {
-                typeToSiri.isThinking = true;
+                siriFloatingCard.isThinking = true;
+                siriFloatingCard.open();
             } else if (st === "speaking" || st === "idle") {
-                typeToSiri.isThinking = false;
+                siriFloatingCard.isThinking = false;
             }
         }
-        function prompt(text: string) {
-            siriEdgeGlow.userPrompt = text;
-            typeToSiri.prompt = text;
-        }
+        function prompt(text: string) { siriFloatingCard.prompt = text; }
         function response(text: string) {
-            siriEdgeGlow.siriResponse = text;
-            typeToSiri.response = text;
-            typeToSiri.isThinking = false;
-            if (text && text !== "") typeToSiri.open();
+            siriFloatingCard.response = text;
+            siriFloatingCard.isThinking = false;
+            if (text && text !== "") siriFloatingCard.open();
         }
-        function audioLevel(lvl: real) { siriEdgeGlow.audioLevel = lvl; }
-        function voiceActive(active: bool) { siriEdgeGlow.voiceActive = active; }
-        function dismiss() {
-            siriEdgeGlow.dismiss();
-            typeToSiri.close();
-        }
+        function audioLevel(lvl: real) { siriFloatingCard.audioLevel = lvl; }
+        function voiceActive(active: bool) { siriFloatingCard.voiceActive = active; }
+        function dismiss() { siriFloatingCard.dismiss(); }
+    }
+
+    IpcHandler {
+        target: "spotlightai"
+        function open() { spotlightAiBar.open(); }
+        function close() { spotlightAiBar.close(); }
+        function toggle() { spotlightAiBar.toggle(); }
+        function search(query: string) { spotlightAiBar.openWithQuery(query); }
     }
 
     // reopen settings even when both the Dock and the Menu Bar are disabled:
