@@ -56,7 +56,9 @@ Scope {
     function dispatch(d) { Hyprland.dispatch(d + "({ window = \"address:" + activeAddr + "\" })"); }
     function close() {
         var a = activeAddr;
-        var go = function () { Hyprland.dispatch('hl.dsp.window.close({ window = "address:' + a + '" })'); };
+        var go = function () {
+            Quickshell.execDetached(["sh", "-c", "if [ -x \"$HOME/.local/bin/macshell-genie\" ]; then \"$HOME/.local/bin/macshell-genie\" close \"" + a + "\"; else hyprctl dispatch 'hl.dsp.window.close({ window = \"address:" + a + "\" })'; fi"]);
+        };
         if (hub && hub.closeQuietly) hub.closeQuietly(go); else go();     // live captures pause for a moment first
     }
     function minimize() {
