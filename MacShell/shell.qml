@@ -243,8 +243,18 @@ ShellRoot {
                 if (st.ready[a] === undefined) { st.ready[a] = Math.max(now + 100, st.last + 70); st.last = st.ready[a]; }
             }
         }
+        function isLiveToplevel(tl) {
+            if (!tl) return false;
+            var live = ToplevelManager.toplevels.values;
+            if (!live) return false;
+            for (var i = 0; i < live.length; i++) {
+                if (live[i] === tl) return true;
+            }
+            return false;
+        }
         function tlFor(addr) {
             var a = String(addr).replace(/^0x/, "");
+            if (closingWins && closingWins[a] === true) return null;
             var ts = Hyprland.toplevels.values;
             for (var i = 0; i < ts.length; i++) {
                 if (ts[i].address !== a) continue;
@@ -257,7 +267,8 @@ ShellRoot {
                     if (st.next === 0 || st.ready[a] < st.next) { st.next = st.ready[a]; Qt.callLater(tlArm); }
                     return null;
                 }
-                return ts[i].wayland;
+                var wl = ts[i].wayland;
+                return isLiveToplevel(wl) ? wl : null;
             }
             return null;
         }

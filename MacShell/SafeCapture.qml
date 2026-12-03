@@ -56,12 +56,25 @@ ScreencopyView {
     readonly property bool dbg: Quickshell.env("MACSHELL_CAPLOG") === "1"
     function log(m) { if (dbg) console.log("[capture " + (held ? "held" : "free") + " " + Math.round(width) + "x" + Math.round(height) + "] " + m); }
 
-    captureSource: held
-    live: (wantLive || pulse) && !reviving && !dead && want !== null && held !== null
+    function isLiveSource(src) {
+        if (!src) return false;
+        if (src.appId !== undefined || src.activated !== undefined) {
+            var live = ToplevelManager.toplevels.values;
+            if (!live) return false;
+            for (var i = 0; i < live.length; i++) {
+                if (live[i] === src) return true;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    captureSource: isLiveSource(held) ? held : null
+    live: (wantLive || pulse) && !reviving && !dead && want !== null && held !== null && isLiveSource(held)
 
     // one frame, only when it is safe. Never calls captureFrame() directly, so it can never warn.
     function snap() {
-        if (!armed) return;
+        if (!armed || !isLiveSource(held)) return;
         pulse = true;
         pulse = false;
     }
@@ -109,7 +122,7 @@ ScreencopyView {
     }
     function nudge() { kick(); }     // only acts on a capture without a picture
     Timer { id: reviveA; onTriggered: { if (sc.want !== null) sc.held = null; reviveB.interval = Math.min(2000, 150 * Math.pow(2, Math.max(0, sc.tries - 1))); reviveB.restart(); } }
-    Timer { id: reviveB; onTriggered: { sc.reviving = false; if (sc.want !== null) sc.attach(); } }
+    Timer { id: reviveB; onTriggered: { sc.reviving = false; if (sc.want !== null && sc.isLiveSource(sc.want)) sc.attach(); else sc.held = null; } }
 
     onHasContentChanged: {
         log(hasContent === true ? "picture" : "picture lost");
@@ -143,13 +156,13 @@ ScreencopyView {
     // A capture context is created through attach(): globally at most one every few ms (CaptureGate.slotDelay), so a workspace switch,
     // a batch of new windows or the shell's own start never creates dozens of contexts in the same instant.
     function attach() {
-        if (want === null) return;
+        if (want === null || !isLiveSource(want)) { held = null; return; }
         var d = Gate.slotDelay();
         if (d <= 0) { held = want; return; }
         attachT.interval = d;
         attachT.restart();
     }
-    Timer { id: attachT; onTriggered: { if (sc.want !== null) sc.held = sc.want; } }
+    Timer { id: attachT; onTriggered: { if (sc.want !== null && sc.isLiveSource(sc.want)) sc.held = sc.want; else sc.held = null; } }
 
     onWantChanged: {
         tries = 0; missTicks = 0; dead = false;

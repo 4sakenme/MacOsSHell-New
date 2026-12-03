@@ -1265,10 +1265,10 @@ Scope {
                         Loader {
                             id: inScLoader
                             anchors.fill: parent
-                            active: !root.nativePluginActive && swapOverlay.incomingWin && swapOverlay.incomingWin.tl !== null
+                            active: !root.nativePluginActive && swapOverlay.incomingWin && root.hub && root.hub.isLiveToplevel(swapOverlay.incomingWin.tl)
                             sourceComponent: ScreencopyView {
                                 anchors.fill: parent
-                                captureSource: (swapOverlay.incomingWin && swapOverlay.incomingWin.tl) ? swapOverlay.incomingWin.tl : null
+                                captureSource: (swapOverlay.incomingWin && root.hub && root.hub.isLiveToplevel(swapOverlay.incomingWin.tl)) ? swapOverlay.incomingWin.tl : null
                                 live: false
                                 visible: hasContent
                             }
@@ -1403,10 +1403,10 @@ Scope {
                         Loader {
                             id: outScLoader
                             anchors.fill: parent
-                            active: !root.nativePluginActive && swapOverlay.outgoingWin && swapOverlay.outgoingWin.tl !== null
+                            active: !root.nativePluginActive && swapOverlay.outgoingWin && root.hub && root.hub.isLiveToplevel(swapOverlay.outgoingWin.tl)
                             sourceComponent: ScreencopyView {
                                 anchors.fill: parent
-                                captureSource: (swapOverlay.outgoingWin && swapOverlay.outgoingWin.tl) ? swapOverlay.outgoingWin.tl : null
+                                captureSource: (swapOverlay.outgoingWin && root.hub && root.hub.isLiveToplevel(swapOverlay.outgoingWin.tl)) ? swapOverlay.outgoingWin.tl : null
                                 live: false
                                 visible: hasContent
                             }

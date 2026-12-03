@@ -5955,7 +5955,7 @@ Scope {
                         if (oldVisible) {
                             oldSnap.x = o.at[0] - win.modelData.x; oldSnap.y = o.at[1] - win.modelData.y;
                             oldSnap.width = o.size[0]; oldSnap.height = o.size[1];
-                            oldSv.captureSource = item.tl;          // one still frame (live: false)
+                            oldSv.captureSource = (hub && hub.isLiveToplevel(item.tl)) ? item.tl : null;          // one still frame (live: false)
                         }
                     }
                     tearing = true;
