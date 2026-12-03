@@ -29,6 +29,7 @@ Scope {
     // Grouping: maps window address -> cluster ID
     property var customGroups: ({})
     property var clusters: []
+    property string clustersSig: ""
     property string activeAddress: ""
     property var activeIpcObject: null
 
@@ -245,12 +246,23 @@ Scope {
             resultClusters.push(cl);
         }
 
-        root.clusters = resultClusters;
+        var sigParts = [];
+        for (var sIdx = 0; sIdx < resultClusters.length; sIdx++) {
+            var rc = resultClusters[sIdx];
+            var addrs = [];
+            for (var wa = 0; wa < rc.windows.length; wa++) addrs.push(rc.windows[wa].address);
+            sigParts.push(rc.id + ":" + rc.workspace + ":" + rc.appsLabel + ":" + addrs.join(","));
+        }
+        var sig = sigParts.join("|");
+        if (sig !== root.clustersSig) {
+            root.clustersSig = sig;
+            root.clusters = resultClusters;
+        }
     }
 
     Timer {
         id: pollTimer
-        interval: 650
+        interval: 1500
         repeat: true
         running: root.enabled
         onTriggered: root.updateWindows()
@@ -769,9 +781,10 @@ Scope {
                                     }
                                 }
 
-                                // ── Workspace Tag Pill (Top-Right of card) ──
+                                // ── Workspace Tag Pill (hidden for clean macOS Stage Manager look) ──
                                 Rectangle {
                                     id: wsPill
+                                    visible: false
                                     anchors.top: stackContainer.top
                                     anchors.right: stackContainer.right
                                     anchors.topMargin: 8
@@ -796,38 +809,32 @@ Scope {
                                 }
                             }
 
-                            // ── Text Label Underneath (Group / Window Title & Workspace) ──
-                            Column {
+                            // ── macOS Stage Manager Frosted App Name Pill (on hover) ──
+                            Rectangle {
                                 anchors.top: stackContainer.bottom
-                                anchors.topMargin: 8
+                                anchors.topMargin: 6
                                 anchors.horizontalCenter: stackContainer.horizontalCenter
-                                width: stackContainer.width - 16
-                                spacing: 2
+                                width: Math.min(stackContainer.width - 12, hoverAppTxt.implicitWidth + 18)
+                                height: 22
+                                radius: 8
+                                color: Qt.rgba(0.08, 0.08, 0.11, 0.72)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.14)
+                                opacity: cardMouseArea.containsMouse ? 1.0 : 0.0
+                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                                 Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: parent.width
+                                    id: hoverAppTxt
+                                    anchors.centerIn: parent
+                                    width: parent.width - 14
                                     horizontalAlignment: Text.AlignHCenter
                                     text: clusterWrapper.modelData.appsLabel || clusterWrapper.modelData.name || clusterWrapper.modelData.title
                                     color: Qt.rgba(1, 1, 1, 0.95)
                                     font.family: "Open Runde"
-                                    font.pixelSize: 12
+                                    font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
-                                    style: Text.Outline
-                                    styleColor: Qt.rgba(0, 0, 0, 0.75)
-                                }
-
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "Workspace " + clusterWrapper.modelData.workspace
-                                    color: Qt.rgba(1, 1, 1, 0.65)
-                                    font.family: "Open Runde"
-                                    font.pixelSize: 10
-                                    font.weight: Font.Normal
-                                    style: Text.Outline
-                                    styleColor: Qt.rgba(0, 0, 0, 0.75)
                                 }
                             }
 
