@@ -302,15 +302,48 @@ Scope {
                                     required property var modelData
                                     visible: root.activeCategory === "All" || root.activeCategory === modelData.cat
                                     width: parent.width
-                                    height: 76
+                                    height: 112
                                     radius: 16
                                     color: Qt.rgba(1, 1, 1, 0.08)
                                     border.width: 1
                                     border.color: Qt.rgba(1, 1, 1, 0.12)
 
+                                    // Live scaled widget preview thumbnail
+                                    Item {
+                                        id: thumbBox
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 10
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 96
+                                        height: 90
+                                        clip: true
+
+                                        Loader {
+                                            enabled: false
+                                            scale: modelData.w > 200 ? 0.26 : 0.50
+                                            transformOrigin: Item.TopLeft
+                                            x: modelData.w > 200 ? 2 : 5
+                                            y: modelData.w > 200 ? 22 : 2
+                                            sourceComponent: {
+                                                if (modelData.kind === "pomodoro") return compPomodoro;
+                                                if (modelData.kind === "countdown") return compCountdown;
+                                                if (modelData.kind === "sticky") return compSticky;
+                                                if (modelData.kind === "calculator") return compCalc;
+                                                if (modelData.kind === "sysstats") return compSysStats;
+                                                return null;
+                                            }
+                                            onLoaded: {
+                                                if (!item) return;
+                                                item.themeMode = Qt.binding(() => root.themeMode);
+                                                item.accentColor = Qt.binding(() => root.accentColor);
+                                                item.cornerRadius = Qt.binding(() => root.cornerRadius);
+                                            }
+                                        }
+                                    }
+
                                     Column {
-                                        anchors.left: parent.left; anchors.leftMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - 96
+                                        anchors.left: thumbBox.right; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - thumbBox.width - 102
                                         spacing: 3
                                         Text { text: I18n.tr(modelData.title); font.family: "Open Runde"; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
                                         Text { text: I18n.tr(modelData.desc); font.family: "Open Runde"; font.pixelSize: 11; color: Qt.rgba(1,1,1,0.65); elide: Text.ElideRight; width: parent.width }

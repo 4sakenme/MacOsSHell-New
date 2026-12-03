@@ -2988,6 +2988,113 @@ Scope {
                     }
                 }
 
+                // ── macOS 26 Tahoe Icon & Widget Style ──
+                SCard {
+                    t: pal
+                    SRow {
+                        t: pal
+                        title: I18n.tr("Icon & widget style")
+                        subtitle: I18n.tr("Default, Dark, Clear Liquid Glass, or Tinted with a custom colour")
+                        Row {
+                            spacing: 8
+                            Repeater {
+                                model: [
+                                    { id: "default", label: I18n.tr("Default") },
+                                    { id: "dark",    label: I18n.tr("Dark") },
+                                    { id: "clear",   label: I18n.tr("Clear") },
+                                    { id: "tinted",  label: I18n.tr("Tinted") }
+                                ]
+                                delegate: Item {
+                                    id: isw
+                                    required property var modelData
+                                    readonly property bool sel: root.iconGlassMode === modelData.id
+                                    width: 58; height: 74
+
+                                    Rectangle {
+                                        width: 54; height: 54; x: 2; y: 0; radius: 14
+                                        color: isw.modelData.id === "dark" ? "#15161B"
+                                             : (isw.modelData.id === "clear" ? Qt.rgba(0.85, 0.90, 0.98, 0.25)
+                                             : (isw.modelData.id === "tinted" ? Qt.rgba(Qt.color(root.iconTintColor).r * 0.45, Qt.color(root.iconTintColor).g * 0.45, Qt.color(root.iconTintColor).b * 0.45, 0.85)
+                                             : "#2A7FFF"))
+                                        border.width: isw.sel ? 2 : 1
+                                        border.color: isw.sel ? pal.accent : Qt.rgba(1, 1, 1, 0.24)
+
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 24; height: 24; radius: 7
+                                            color: isw.modelData.id === "clear" ? Qt.rgba(1, 1, 1, 0.48)
+                                                 : (isw.modelData.id === "tinted" ? root.iconTintColor
+                                                 : (isw.modelData.id === "dark" ? "#3A8EFF" : "white"))
+                                            opacity: isw.modelData.id === "clear" ? 0.9 : 0.95
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        y: 58
+                                        text: isw.modelData.label
+                                        font.family: root.fontForWeight(isw.sel ? Font.DemiBold : Font.Normal, pal.fam)
+                                        font.pixelSize: 11
+                                        color: isw.sel ? pal.text : pal.text2
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            root.iconGlassMode = isw.modelData.id;
+                                            root.iconTint = (isw.modelData.id === "tinted");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SRow {
+                        t: pal
+                        visible: root.iconGlassMode === "tinted" || root.iconTint
+                        title: I18n.tr("Icon tint color")
+                        Row {
+                            spacing: 6
+                            Repeater {
+                                model: root.tintChoices
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: 18; height: 18; radius: 9
+                                    color: modelData.c
+                                    border.width: String(root.iconTintColor).toLowerCase() === modelData.c ? 2 : 1
+                                    border.color: String(root.iconTintColor).toLowerCase() === modelData.c ? pal.text : pal.cardBorder
+                                    MouseArea { anchors.fill: parent; onClicked: root.iconTintColor = parent.modelData.c }
+                                }
+                            }
+                            Rectangle {
+                                width: 72; height: 22; radius: 6
+                                color: pal.ctrl; border.width: 1; border.color: pal.cardBorder
+                                TextInput {
+                                    anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
+                                    verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true; maximumLength: 7
+                                    color: pal.text; selectionColor: pal.accent
+                                    font.family: root.fontForWeight(Font.Normal, pal.fam); font.pixelSize: 12
+                                    text: root.iconTintColor
+                                    onEditingFinished: { if (/^#[0-9a-fA-F]{6}$/.test(text)) root.iconTintColor = text.toLowerCase(); else text = root.iconTintColor; }
+                                }
+                            }
+                        }
+                    }
+                    SRow {
+                        t: pal
+                        visible: root.iconGlassMode === "tinted" || root.iconTint
+                        title: I18n.tr("Strength")
+                        SSlider {
+                            t: pal
+                            from: 0.1; to: 1.0; stepSize: 0.05
+                            value: root.iconTintStrength
+                            leftLabel: I18n.tr("Subtle"); rightLabel: I18n.tr("Full")
+                            resetValue: 1.0
+                            onMoved: v => root.iconTintStrength = Math.round(v * 100) / 100
+                        }
+                    }
+                }
+
                 SCard {
                     t: pal
                     SRow {
@@ -3580,8 +3687,25 @@ Scope {
                     }
                 }
 
+                // ── WidgetWall Gallery ──
+                SCard {
+                    t: pal
+                    SRow {
+                        t: pal
+                        title: I18n.tr("WidgetWall Gallery")
+                        subtitle: I18n.tr("Browse & customize Pomodoro, Calculator, System Stats, Countdown & Sticky Notes")
+                        SButton {
+                            t: pal; text: I18n.tr("Open Gallery")
+                            onClicked: {
+                                prefsWindow.visible = false;
+                                Quickshell.execDetached(["qs", "-c", "MacShell", "ipc", "call", "widgetwall", "gallery"]);
+                            }
+                        }
+                    }
+                }
+
                 // ── Add ──
-                // One tidy block per widget: name + hint on top, then   Style · Size · Add   on one line that wraps on a narrow window.
+                // One tidy block per widget: name + hint on top, live mini preview, then   Style · Size · Add   on one line that wraps on a narrow window.
                 SLabel { t: pal; header: true; text: I18n.tr("Add a Widget") }
                 SCard {
                     t: pal
@@ -3605,8 +3729,9 @@ Scope {
                             property int sizeIdx: 1
                             readonly property var sizeKeys: ["small", "medium", "large"]
                             readonly property int onDesktop: (wgPane.wdg && wgPane.wdg.rev >= 0) ? wgPane.wdg.count(modelData.type) : 0
+                            readonly property string selStyle: addRow.modelData.styles[addRow.styleIdx][0]
                             width: parent ? parent.width : 0
-                            height: 12 + head.height + 10 + ctl.height + 14
+                            height: 12 + head.height + 10 + previewBox.height + 10 + ctl.height + 14
 
                             Rectangle { visible: addRow.index > 0; x: 14; width: parent.width - 14; height: 1; color: pal.sep }
 
@@ -3638,10 +3763,58 @@ Scope {
                                 }
                             }
 
+                            // Live mini widget preview
+                            Rectangle {
+                                id: previewBox
+                                x: 14; y: 12 + head.height + 10
+                                width: addRow.sizeIdx === 0 ? 68 : 142
+                                height: 68
+                                radius: 14
+                                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                                readonly property bool isLiquid: addRow.selStyle === "liquid"
+                                readonly property bool isLight: addRow.selStyle === "light"
+                                color: isLight ? Qt.rgba(0.95, 0.96, 0.98, 0.92)
+                                     : (isLiquid ? Qt.rgba(0.18, 0.20, 0.26, 0.56) : Qt.rgba(0.11, 0.12, 0.15, 0.92))
+                                border.width: 1
+                                border.color: isLiquid ? Qt.rgba(1, 1, 1, 0.28) : (isLight ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.14))
+
+                                // Top specular sheen for Liquid Glass
+                                Rectangle {
+                                    visible: previewBox.isLiquid
+                                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 1
+                                    height: 22; radius: 13
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.18) }
+                                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.00) }
+                                    }
+                                }
+
+                                // Type-specific miniature preview content
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 8
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: addRow.modelData.type === "weather" ? "☀ 28°"
+                                            : (addRow.modelData.type === "calendar" ? "DEC 3"
+                                            : (addRow.modelData.type === "clock" ? "◷ 10:15"
+                                            : (addRow.modelData.type === "player" ? "♫ Play"
+                                            : (addRow.modelData.type === "image" ? "🖼 Photo"
+                                            : (addRow.modelData.type === "battery" ? "🔋 88%"
+                                            : (addRow.modelData.type === "sysmon" ? "⚡ CPU"
+                                            : (addRow.modelData.type === "stocks" ? "📈 +2.4%" : "✨ GIF")))))))
+                                        font.family: root.fontForWeight(Font.DemiBold, pal.fam)
+                                        font.pixelSize: 12
+                                        color: previewBox.isLight ? "#1C1C1E" : "white"
+                                    }
+                                }
+                            }
+
                             // style · size · add
                             Flow {
                                 id: ctl
-                                x: 14; y: 12 + head.height + 10
+                                x: 14; y: 12 + head.height + 10 + previewBox.height + 10
                                 width: parent.width - 28
                                 spacing: 10
                                 SSegmented {
@@ -6702,6 +6875,7 @@ Scope {
                                     visible: !cell.isSep && !cell.thumbReady
                                     source: img
                                     anchors.fill: img
+                                    anchors.margins: root.iconGlassMode !== "default" ? Math.round(img.width * 0.08) : 0
                                     shadowEnabled: true
                                     shadowColor: "black"
                                     shadowOpacity: 0.32
