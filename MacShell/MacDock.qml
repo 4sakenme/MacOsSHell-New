@@ -5134,11 +5134,8 @@ Scope {
                 break;
             }
         }
-        if (addr !== "" && wsName.indexOf("special:stage_") === 0) {
-            Quickshell.execDetached(["python3", Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", ""), "activate_addr", addr]);
-            return;
-        }
         if (addr !== "") {
+            Quickshell.execDetached(["python3", Qt.resolvedUrl("scripts/stage_ipc.py").toString().replace("file://", ""), "activate_addr", addr]);
             Hyprland.dispatch('hl.dsp.focus({ window = "address:' + addr + '" })');
         }
         tl.activate();

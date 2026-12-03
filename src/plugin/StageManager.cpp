@@ -199,7 +199,12 @@ bool CStageManager::isManagedWindow(const PHLWINDOW& w) {
     if (cls.find("xdg-desktop-portal") != std::string::npos || cls.find("portal") != std::string::npos ||
         cls.find("polkit") != std::string::npos || cls.find("pinentry") != std::string::npos ||
         cls == "zenity" || cls == "kdialog" || cls.find("gcr-prompter") != std::string::npos ||
-        cls == "nm-connection-editor" || cls.find("filechooser") != std::string::npos)
+        cls == "nm-connection-editor" || cls.find("filechooser") != std::string::npos ||
+        cls == "yad" || cls == "rofi" || cls == "wofi" || cls == "fuzzel" ||
+        cls.find("pavucontrol") != std::string::npos || cls.find("blueman") != std::string::npos ||
+        cls.find("nm-") != std::string::npos || cls.find("hyprpolkit") != std::string::npos ||
+        cls.find("xdg-") != std::string::npos ||
+        (cls.find("wine") != std::string::npos && w->isFloating()))
         return false;
     if (cls.find("robloxstudio") != std::string::npos) {
         const auto title = w->metadata().title();
@@ -208,7 +213,7 @@ bool CStageManager::isManagedWindow(const PHLWINDOW& w) {
     }
     if (w->isFloating()) {
         CBox sb = w->getWindowMainSurfaceBox();
-        if (sb.w > 0 && sb.w < 460.0 && sb.h > 0 && sb.h < 340.0)
+        if (sb.w > 0 && sb.w < 560.0 && sb.h > 0 && sb.h < 400.0)
             return false;
     }
     if (w->m_workspace && w->m_workspace->addressableName() == "special:minimized")
@@ -283,8 +288,26 @@ bool CStageManager::activateGroup(int groupId, std::optional<CBox> clickedSlot) 
 
     const std::string wsKey = targetIt->homeWs;
     int               curActiveId = s_activeGroupByWs.contains(wsKey) ? s_activeGroupByWs[wsKey] : 0;
-    if (targetIt->groupId == curActiveId)
+    bool              anyParked = false;
+    for (const auto& wr : targetIt->windows) {
+        if (auto w = wr.lock(); w && w->mapped() && w->onSpecialWorkspace()) {
+            anyParked = true;
+            break;
+        }
+    }
+    if (targetIt->groupId == curActiveId && !anyParked) {
+        for (const auto& wr : targetIt->windows) {
+            if (auto w = wr.lock(); w && w->mapped()) {
+                std::string a = addrOf(w);
+                dispatchCmd(
+                    std::format("hl.dsp.focus({{ window = \"address:{}\" }})", a),
+                    std::format("focuswindow address:{}", a));
+                dispatchCmd("hl.dsp.window.bring_to_top()", "bringactivetotop");
+                break;
+            }
+        }
         return true;
+    }
 
     auto ws = findWorkspaceByName(wsKey);
     if (!ws)
@@ -373,6 +396,29 @@ bool CStageManager::activateByAddress(const std::string& addrHex) {
                         std::format("workspace {}", g.homeWs));
                 }
                 return activateGroup(g.groupId);
+            }
+        }
+    }
+
+    // Rescue orphaned/parked windows not currently tracked in s_groups
+    if (Desktop::windowState()) {
+        for (const auto& w : Desktop::windowState()->windows()) {
+            if (!w || !w->mapped())
+                continue;
+            if (lowercase(addrOf(w)) == needle) {
+                std::string wsName = currentNormalWs();
+                std::string a = addrOf(w);
+                if (w->onSpecialWorkspace()) {
+                    dispatchCmd(
+                        std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", wsName, a),
+                        std::format("movetoworkspacesilent {},address:{}", wsName, a));
+                    w->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
+                }
+                dispatchCmd(
+                    std::format("hl.dsp.focus({{ window = \"address:{}\" }})", a),
+                    std::format("focuswindow address:{}", a));
+                dispatchCmd("hl.dsp.window.bring_to_top()", "bringactivetotop");
+                return true;
             }
         }
     }
@@ -542,9 +588,11 @@ void CStageManager::onWindowClose(PHLWINDOW w) {
 void CStageManager::onWindowActive(PHLWINDOW w) {
     if (s_switching || !w)
         return;
+    bool inGroup = false;
     for (const auto& g : s_groups) {
         for (const auto& wr : g.windows) {
             if (wr.lock() == w) {
+                inGroup = true;
                 if (w->m_workspace && w->m_workspace->addressableName().starts_with("special:stage_")) {
                     activateGroup(g.groupId);
                     return;
@@ -557,6 +605,16 @@ void CStageManager::onWindowActive(PHLWINDOW w) {
                 break;
             }
         }
+    }
+    // Always unpark orphaned special:stage_* windows on Alt+Tab / Super+Tab / focus
+    if (!inGroup && w->m_workspace && w->m_workspace->addressableName().starts_with("special:stage_")) {
+        std::string wsName = currentNormalWs();
+        std::string a = addrOf(w);
+        dispatchCmd(
+            std::format("hl.dsp.window.move({{ workspace = \"{}\", follow = false, window = \"address:{}\" }})", wsName, a),
+            std::format("movetoworkspacesilent {},address:{}", wsName, a));
+        w->alpha()[Desktop::View::WINDOW_ALPHA_FADE]->setValueAndWarp(1.0f);
+        dispatchCmd("hl.dsp.window.bring_to_top()", "bringactivetotop");
     }
     updateAutoHide();
 }
