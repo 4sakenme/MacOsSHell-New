@@ -114,7 +114,7 @@ Scope {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
                     Repeater {
-                        model: [{ c: "#FF5F57", g: "×" }, { c: "#FEBC2E", g: "−" }, { c: "#28C840", g: "↗" }]
+                        model: [{ c: "#FF736A", g: "×" }, { c: "#FEBC2E", g: "−" }, { c: "#19C332", g: "↗" }]
                         delegate: Rectangle {
                             id: light
                             required property var modelData
