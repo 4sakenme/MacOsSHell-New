@@ -5742,26 +5742,40 @@ Scope {
                 id: ui
                 anchors.fill: parent
 
-                // Optional genie minimize (see contrib/genie): where each app icon sits on screen (global logical px), so the
+                // Genie minimize/open: where each app icon sits on screen (global logical px), so the
                 // genie can aim at the app's own icon. ~/.cache/macshell-dock-rects.json = { "<app id, lowercase>": [x, y, w, h] }.
-                // Only written when the helper is installed.
                 FileView { id: genieRectsFile; path: Quickshell.env("HOME") + "/.cache/macshell-dock-rects.json"; printErrors: false }
                 Timer { id: genieRectsTimer; interval: 300; onTriggered: ui.genieWriteRects() }
                 Connections { target: row; function onWidthChanged() { genieRectsTimer.restart(); } function onXChanged() { genieRectsTimer.restart(); } }
-                Connections { target: root; function onItemsChanged() { genieRectsTimer.restart(); } }
+                Connections { target: rep; function onCountChanged() { genieRectsTimer.restart(); } }
+                Connections { target: root; function onItemsChanged() { genieRectsTimer.restart(); } function onIconSizeChanged() { genieRectsTimer.restart(); } }
                 Component.onCompleted: genieRectsTimer.restart()
                 function genieWriteRects() {
-                    if (!root.genieHelper || root.genieHelper === "") return;
                     var map = {};
-                    var top = win.modelData.y + win.modelData.height - win.height;
+                    var left = win.modelData ? win.modelData.x : 0;
+                    var scrBottom = win.modelData ? (win.modelData.y + win.modelData.height) : 1080;
+                    function putKey(k, r) {
+                        if (!k) return;
+                        var lk = String(k).toLowerCase();
+                        if (!lk) return;
+                        map[lk] = r;
+                        var dot = lk.lastIndexOf(".");
+                        if (dot >= 0 && dot + 1 < lk.length) {
+                            var tail = lk.substring(dot + 1);
+                            if (tail && !map[tail]) map[tail] = r;
+                        }
+                    }
                     for (var i = 0; i < rep.count; i++) {
                         var c = rep.itemAt(i);
-                        if (!c || c.isSep || c.modelData.kind !== "app") continue;
+                        if (!c || c.isSep || !c.modelData || c.modelData.kind !== "app") continue;
                         var p = c.mapToItem(null, 0, 0);
-                        var r = [Math.round(win.modelData.x + p.x), Math.round(top + p.y), Math.round(c.width), Math.round(c.height)];
-                        if (c.modelData.key) map[String(c.modelData.key).toLowerCase()] = r;
-                        if (c.modelData.appId) map[String(c.modelData.appId).toLowerCase()] = r;
+                        var restY = scrBottom - (root.bottomPad || 14) - c.height;
+                        var r = [Math.round(left + p.x), Math.round(restY), Math.round(c.width), Math.round(c.height)];
+                        putKey(c.modelData.key, r);
+                        putKey(c.modelData.appId, r);
+                        if (c.modelData.wmClass) putKey(c.modelData.wmClass, r);
                     }
+                    console.log("[genie-rects] wrote", Object.keys(map).length, "keys");
                     genieRectsFile.setText(JSON.stringify(map));
                 }
 
