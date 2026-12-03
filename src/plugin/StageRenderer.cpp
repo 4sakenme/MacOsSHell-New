@@ -83,7 +83,7 @@ void main() {
     vec2 local = (monPx - u_dstBox.xy) / max(u_dstBox.zw, vec2(1.0));
 
     // Apply authentic macOS 3D perspective foreshortening (left edge taller, right edge angled inward)
-    float persp = 1.0 + u_tilt * 0.22 * (local.x - 0.5);
+    float persp = 1.0 - u_tilt * 0.22 * (local.x - 0.5);
     float cy = 0.5 + (local.y - 0.5) / max(persp, 0.65);
 
     if (local.x < 0.0 || local.x > 1.0 || cy < 0.0 || cy > 1.0) {

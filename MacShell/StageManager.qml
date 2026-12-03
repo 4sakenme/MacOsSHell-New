@@ -702,8 +702,7 @@ Scope {
                                 width: 138
                                 height: 88
 
-                                property real pK: clusterWrapper.isHovered ? 0.0004 : 0.0016
-                                Behavior on pK { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                property real pK: 0.0016
 
                                 transform: [
                                     Matrix4x4 {
@@ -718,8 +717,7 @@ Scope {
                                         origin.x: 0
                                         origin.y: stackContainer.height / 2
                                         axis { x: 0; y: 1; z: 0 }
-                                        angle: clusterWrapper.isHovered ? -7 : -25
-                                        Behavior on angle { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                        angle: -25
                                     },
                                     Translate {
                                         x: (clusterWrapper.isHovered ? 14 : 0) + (clusterWrapper.isTargetDrop ? 10 : 0)
