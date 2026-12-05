@@ -11,8 +11,7 @@
 
 <br/>
 
-![MacShell Desktop Hero](<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/84c5ce5e-0102-4726-b16a-36c7066a3452" />
-)
+![MacShell Desktop Hero](https://github.com/user-attachments/assets/84c5ce5e-0102-4726-b16a-36c7066a3452)
 
 </div>
 
@@ -24,7 +23,7 @@ MacShell ships a dedicated C++23 Hyprland plugin (`libmacnux_stage.so`) alongsid
 
 <div align="center">
 
-![MacShell C++ Animations Demo](docs/media/animations-demo.gif)
+![MacShell C++ Animations Demo](docs/media/stage-manager-demo.gif)
 
 </div>
 
