@@ -68,6 +68,9 @@
 #       --login-sync      refresh the wallpaper / picture / settings the login screen shows (no sudo)
 #       --stage-manager   compile & install native C++ Stage Manager plugin (default: on)
 #       --no-stage-manager skip Stage Manager plugin
+#       --genie           install Genie (hyprglass.so + macshell-genie) plugin & loader (default: on)
+#       --no-genie        skip Genie plugin setup
+#       --reset-hyprland  replace ~/.config/hypr/hyprland.lua with clean MacShell template (backs up old)
 #       --ai              configure Apple Intelligence & Siri defaults (default: on)
 #       --no-ai           skip Apple Intelligence & Siri setup
 #       --siri-mode MODE  voice | type | manual (default: type)
@@ -153,9 +156,11 @@ RESOLVED_ID=""
 RESOLVED_TYPE=""
 RESOLVED_VER=""     # the version number of RESOLVED_ID (e.g. 0.3.8), when known
 INSTALL_STAGE=1
+INSTALL_GENIE=1
 INSTALL_AI=1
 SIRI_MODE="type"
 FRESH_DEFAULTS=0
+RESET_HYPRLAND=0
 INSTALL_APP=""
 
 # ───────────────────────── output helpers ─────────────────────────
@@ -212,6 +217,9 @@ while [ $# -gt 0 ]; do
         --no-lock) SKIP_LOCK=1 ;;
         --stage-manager) INSTALL_STAGE=1 ;;
         --no-stage-manager) INSTALL_STAGE=0 ;;
+        --genie) INSTALL_GENIE=1 ;;
+        --no-genie) INSTALL_GENIE=0 ;;
+        --reset-hyprland) RESET_HYPRLAND=1 ;;
         --ai) INSTALL_AI=1 ;;
         --no-ai) INSTALL_AI=0 ;;
         --siri-mode) SIRI_MODE="${2:-type}"; shift ;;
@@ -1423,7 +1431,7 @@ backup_current() { # backup_current <dest> <name>
 }
 
 # repository files that are not part of a Quickshell config (MacLock is excluded so it never ends up inside MacShell)
-EXCLUDES=(.git .github install.sh macshell-update macshell-start hypr-macshell README.md README LICENSE LICENSE.md docs screenshots scripts sounds "$LOCK_NAME" "$GUI_NAME" "$GREETER_NAME")
+EXCLUDES=(.git .github install.sh macshell-update macshell-start hypr-macshell README.md README LICENSE LICENSE.md docs screenshots sounds "$LOCK_NAME" "$GUI_NAME" "$GREETER_NAME")
 LOCK_EXCLUDES=(.git .github)
 
 # the destination is emptied of files the source does not have (rsync --delete): refuse folders that are obviously not a
@@ -1854,6 +1862,17 @@ add_autostart() {
     [ "$SKIP_AUTOSTART" = 1 ] && return 0
     step "Hyprland autostart"
     local conf="$HYPR_DIR/hyprland.conf" lua="$HYPR_DIR/hyprland.lua" rules=0
+    mkdir -p "$HYPR_DIR"
+    if { [ "$FRESH_DEFAULTS" = 1 ] || [ "$RESET_HYPRLAND" = 1 ] || [ ! -f "$lua" ]; } && [ -n "${QML_ROOT:-}" ] && [ -f "$QML_ROOT/hyprland.lua" ]; then
+        if [ -f "$lua" ]; then
+            cp -f "$lua" "$lua.macshell-backup"
+            ok "backed up existing $lua to $lua.macshell-backup"
+        fi
+        cp -f "$QML_ROOT/hyprland.lua" "$lua"
+        ok "installed clean Hyprland Lua config -> $lua"
+        have hyprctl && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && hyprctl reload >/dev/null 2>&1 && ok "Hyprland config reloaded"
+        return 0
+    fi
     if [ -f "$lua" ]; then
         if grep -qF -- "$MARK_BEGIN" "$lua"; then
             # refresh our own block (keeps the start command current), keeps everything else as it is
@@ -2084,6 +2103,49 @@ install_macnux_features() {
             ok "Stage Manager plugin installed -> $HYPR_DIR/plugins/libmacnux_stage.so"
         else
             warn "Stage Manager plugin build failed (continuing without C++ plugin)"
+        fi
+    fi
+
+    if [ "$INSTALL_GENIE" = 1 ]; then
+        mkdir -p "$LINK_DIR" "$HYPR_DIR/plugins" "$HOME/.local/lib"
+        if [ -f "$SRC_ROOT/hypr-macshell/scripts/macshell-genie" ]; then
+            install -m 755 "$SRC_ROOT/hypr-macshell/scripts/macshell-genie" "$LINK_DIR/macshell-genie"
+            ok "Genie helper -> $LINK_DIR/macshell-genie"
+        fi
+        if [ -n "${QML_ROOT:-}" ] && [ -f "$QML_ROOT/genie.lua" ]; then
+            cp -f "$QML_ROOT/genie.lua" "$HYPR_DIR/genie.lua"
+            ok "Genie & Stage Manager loader -> $HYPR_DIR/genie.lua"
+        fi
+        local hg_src=""
+        for cand in "$SRC_ROOT/hypr-macshell/hyprglass.so" "$HYPR_DIR/plugins/hyprglass.so" "$HOME/.local/lib/hyprglass.so"; do
+            if [ -f "$cand" ]; then hg_src="$cand"; break; fi
+        done
+        if [ -z "$hg_src" ] && [ "$LOCAL_ONLY" != 1 ] && have git && have make; then
+            step "Building Genie animation plugin (hyprglass.so)"
+            mkdir -p "$STATE_DIR/build"
+            local hg_dir="$STATE_DIR/build/hyprglass"
+            if [ -d "$hg_dir/.git" ]; then git -C "$hg_dir" pull --ff-only >/dev/null 2>&1 || true
+            else rm -rf "$hg_dir" && git clone --depth 1 https://github.com/shlok-shinde/hyprglass.git "$hg_dir" >/dev/null 2>&1 || true; fi
+            if [ -d "$hg_dir" ] && (cd "$hg_dir" && make -j"$(nproc)" >/dev/null 2>&1); then
+                hg_src=$(find "$hg_dir" -maxdepth 2 -name "hyprglass.so" | head -n1 || true)
+            fi
+        fi
+        if [ -n "$hg_src" ] && [ -f "$hg_src" ]; then
+            [ "$hg_src" != "$HOME/.local/lib/hyprglass.so" ] && install -m 755 "$hg_src" "$HOME/.local/lib/hyprglass.so"
+            [ "$hg_src" != "$HYPR_DIR/plugins/hyprglass.so" ] && install -m 755 "$hg_src" "$HYPR_DIR/plugins/hyprglass.so"
+            ok "Genie plugin installed -> $HYPR_DIR/plugins/hyprglass.so"
+        else
+            warn "hyprglass.so not found locally (Genie animation will use fallback until built)"
+        fi
+    fi
+
+    if [ -f "$DEST/scripts/keybinds_manager.py" ] && have python3; then
+        local kb_flags=()
+        [ "$FRESH_DEFAULTS" = 1 ] && kb_flags+=(--force)
+        if python3 "$DEST/scripts/keybinds_manager.py" init "${kb_flags[@]}"; then
+            ok "Keybinds initialized -> $HYPR_DIR/macshell-keybinds.lua ($CONFIG_HOME/macshell/keybinds.json)"
+        else
+            warn "Could not initialize keybinds_manager.py"
         fi
     fi
 
