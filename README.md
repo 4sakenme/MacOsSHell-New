@@ -45,6 +45,10 @@ MacShell ships a dedicated C++23 Hyprland plugin (`libmacnux_stage.so`) alongsid
 
 ![Spotlight Search](docs/media/spotlight.png)
 
+<br/>
+
+![Apple Intelligence & Siri](docs/media/apple-intelligence-siri.png)
+
 </div>
 
 - **Spotlight Search (`SUPER + Space`):** Fast app launcher, file/command runner, **Clipboard History** (`SUPER + V`), and **Emoji Picker** (`SUPER + .`).
