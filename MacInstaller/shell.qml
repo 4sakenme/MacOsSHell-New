@@ -7,11 +7,13 @@
 // Look (dark / light, accent, font) follows ~/.config/macbar/settings.json, like the shell does.
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import "I18n.js" as I18n
 import "Fonts.js" as Fonts
+import "HelloData.js" as HelloData
 
 Scope {
     id: root
@@ -22,7 +24,7 @@ Scope {
     readonly property string binDir: home + "/.local/bin"
     readonly property string dataDir: (Quickshell.env("XDG_DATA_HOME") || (home + "/.local/share")) + "/macshell"
     readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (home + "/.local/state")) + "/macshell"
-    readonly property string projectUrl: "https://github.com/0-ss/MacShell"
+    readonly property string projectUrl: "https://github.com/4sakenme/MacOsSHell-New"
     readonly property string bindHelpUrl: projectUrl + "#hyprland-configuration-lua"
     property string windowTitle: "MacShell Installer"
 
@@ -142,6 +144,22 @@ Scope {
     property var login: ({ installed: false, enabled: false, synced: false, previous: "" })
     readonly property string loginSysDir: "/usr/local/share/macshell-greeter"
 
+    // MacNux custom features & optional apps
+    property bool optStageManager: true
+    property bool optAi: true
+    property string optSiriMode: "type" // "voice" | "type" | "manual"
+    property bool optFreshDefaults: true
+    property bool optAppIphoneMirror: false
+    property bool optAppNuxcode: false
+    property bool installSucceeded: false
+
+    // Apple Hello / Hola handwriting intro state
+    property bool showHello: Quickshell.env("MACINSTALLER_SKIP_HELLO") !== "1"
+    property int helloWordIndex: 0
+    property real helloProgress: 0.0
+    readonly property var helloWords: HelloData.words
+    readonly property var currentHelloWord: (helloWords && helloWords.length > 0) ? helloWords[helloWordIndex] : null
+
     ListModel { id: logModel }
     readonly property var logM: logModel
 
@@ -239,7 +257,17 @@ Scope {
         if (!optRules) a.push("--no-rules");
         if (!optAutostart) a.push("--no-autostart");
         if (optLow) a.push("--low-power");
+        a.push(optStageManager ? "--stage-manager" : "--no-stage-manager");
+        a.push(optAi ? "--ai" : "--no-ai");
+        if (optAi) a.push("--siri-mode", optSiriMode);
+        if (optFreshDefaults) a.push("--fresh-defaults");
         return a;
+    }
+    function installSelectedApps() {
+        var cmds = [];
+        if (optAppIphoneMirror) cmds.push("bash " + q(script) + " --install-app iphone-mirror");
+        if (optAppNuxcode) cmds.push("bash " + q(script) + " --install-app nuxcode");
+        if (cmds.length > 0) openTerminal(cmds.join(" && "));
     }
     // commands that need a password (or a terminal) open in a terminal emulator
     function openTerminal(cmd) {
@@ -306,6 +334,7 @@ Scope {
             if (k === "install" || k === "update" || k === "rollback" || k === "uninstall") {
                 root.onLine(code === 0 ? "✓ Finished" : "! Finished with exit code " + code);
                 root.notice = code === 0 ? (k === "uninstall" ? "MacShell was removed. Your settings were kept." : "Done. Use Tools → Start MacShell to run it.") : "Something went wrong: see the output above.";
+                if (k === "install") root.installSucceeded = (code === 0);
                 stateWatch.reload();
                 root.runQuietCheck();
                 if (k === "install" || k === "update") root.runPlan();
@@ -571,8 +600,9 @@ Scope {
 
         // sidebar sections: a gap is drawn between them
         readonly property var panes: [
-            { id: "install",   sec: 1, name: "Install",      glyph: "↓", c1: "#3D9BFF", c2: "#0A6CFF", keys: "install shell maclock login screen options channel release main autostart keybinds glass low power" },
+            { id: "install",   sec: 1, name: "Install",      glyph: "↓", c1: "#3D9BFF", c2: "#0A6CFF", keys: "install shell maclock login screen options channel release main autostart keybinds glass low power stage manager siri ai" },
             { id: "login",     sec: 1, name: "Login Screen",  glyph: "→", c1: "#A06BFF", c2: "#7A3FEA", keys: "login screen greeter greetd display manager sddm gdm lightdm boot password sign in maclock" },
+            { id: "apps",      sec: 1, name: "Apps",         glyph: "⊞", c1: "#30D158", c2: "#1FA845", keys: "apps iphone mirroring nuxcode ide optional install" },
             { id: "deps",      sec: 1, name: "Dependencies", glyph: "≡", c1: "#FFB340", c2: "#FF9500", keys: "packages pacman aur missing libraries fonts quickshell hyprland terminal" },
             { id: "updates",   sec: 2, name: "Updates",      glyph: "↻", c1: "#8E8E93", c2: "#636366", keys: "update check version latest rollback roll back" },
             { id: "doctor",    sec: 2, name: "Doctor",       glyph: "+", c1: "#4CD964", c2: "#28A745", keys: "diagnose problems fix check log environment services shaders" },
@@ -580,7 +610,13 @@ Scope {
             { id: "uninstall", sec: 4, name: "Uninstall",    glyph: "✕", c1: "#FF5E57", c2: "#E8342A", keys: "remove delete uninstall" },
             { id: "about",     sec: 4, name: "About",        glyph: "i", c1: "#A7A7AD", c2: "#7C7C82", keys: "version project website github" }
         ]
-        property int cur: 0
+        property int cur: {
+            var sp = Quickshell.env("MACINSTALLER_START_PANE");
+            if (sp) {
+                for (var i = 0; i < panes.length; i++) if (panes[i].id === sp) return i;
+            }
+            return 0;
+        }
         property var backStack: []
         property var fwdStack: []
         property string query: ""
@@ -966,7 +1002,7 @@ Scope {
                     x: 22; y: 58
                     width: flick.width - 44
                     sourceComponent: ({
-                        install: paneInstall, login: paneLogin, deps: paneDeps, updates: paneUpdates, doctor: paneDoctor,
+                        install: paneInstall, login: paneLogin, apps: paneApps, deps: paneDeps, updates: paneUpdates, doctor: paneDoctor,
                         tools: paneTools, uninstall: paneUninstall, about: paneAbout
                     })[win.panes[win.cur].id]
                     onLoaded: fadeIn.restart()
@@ -995,6 +1031,140 @@ Scope {
                 color: root.pal.text3
                 opacity: flick.moving ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 300 } }
+            }
+
+            // ───────── Apple Hello / Hola Handwriting Intro Overlay ─────────
+            Item {
+                id: helloOverlay
+                anchors.fill: parent
+                z: 50
+                opacity: root.showHello ? 1.0 : 0.0
+                visible: opacity > 0.01
+                focus: root.showHello
+                Behavior on opacity { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+
+                Keys.onReturnPressed: root.showHello = false
+                Keys.onEnterPressed: root.showHello = false
+                Keys.onSpacePressed: root.showHello = false
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    radius: frame.radius - 1
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "#0B1021" }
+                        GradientStop { position: 0.52; color: "#151A36" }
+                        GradientStop { position: 1.0; color: "#1E1633" }
+                    }
+                }
+
+                // Ambient macOS aura behind handwriting
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 520; height: 240; radius: 120
+                    color: Qt.rgba(0.24, 0.52, 1.0, 0.16)
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.showHello = false
+                }
+
+                SequentialAnimation {
+                    id: helloCycleAnim
+                    running: root.showHello
+                    loops: Animation.Infinite
+                    PropertyAction { target: root; property: "helloProgress"; value: 0.0 }
+                    NumberAnimation {
+                        target: root
+                        property: "helloProgress"
+                        from: 0.0; to: 1.0
+                        duration: 2100
+                        easing.type: Easing.InOutCubic
+                    }
+                    PauseAnimation { duration: 950 }
+                    ScriptAction {
+                        script: {
+                            if (root.helloWords && root.helloWords.length > 0) {
+                                root.helloWordIndex = (root.helloWordIndex + 1) % root.helloWords.length;
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    anchors.centerIn: parent
+                    anchors.verticalCenterOffset: -26
+                    width: (root.currentHelloWord && root.currentHelloWord.width) ? root.currentHelloWord.width : 480
+                    height: (root.currentHelloWord && root.currentHelloWord.height) ? root.currentHelloWord.height : 150
+                    scale: 0.85
+
+                    Repeater {
+                        model: (root.currentHelloWord && root.currentHelloWord.strokes) ? root.currentHelloWord.strokes : []
+                        delegate: Shape {
+                            id: introStroke
+                            required property var modelData
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            readonly property real startPct: (modelData && modelData.start_pct !== undefined) ? modelData.start_pct : 0.0
+                            readonly property real endPct: (modelData && modelData.end_pct !== undefined) ? modelData.end_pct : 1.0
+                            readonly property bool isDot: (modelData && modelData.length !== undefined && modelData.length < 2.0)
+                            readonly property real localP: {
+                                var g = root.helloProgress;
+                                if (g <= startPct) return 0.0;
+                                if (g >= endPct) return 1.0;
+                                return (g - startPct) / Math.max(endPct - startPct, 0.0001);
+                            }
+                            ShapePath {
+                                strokeColor: "#FFFFFF"
+                                strokeWidth: 16.0
+                                fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+                                joinStyle: ShapePath.RoundJoin
+                                trim.start: 0.0
+                                trim.end: introStroke.isDot ? (introStroke.localP >= 0.5 ? 1.0 : 0.0) : introStroke.localP
+                                PathSvg { path: introStroke.modelData.d }
+                            }
+                        }
+                    }
+                }
+
+                Column {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 44
+                    spacing: 12
+
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 156; height: 38; radius: 19
+                        color: helloBtnMa.containsMouse ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(1, 1, 1, 0.16)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.35)
+                        T {
+                            anchors.centerIn: parent
+                            text: "Get Started"
+                            semi: true
+                            color: "#FFFFFF"
+                            font.pixelSize: 13
+                        }
+                        MouseArea {
+                            id: helloBtnMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.showHello = false
+                        }
+                    }
+
+                    T {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Click anywhere or press Enter to continue"
+                        color: Qt.rgba(1, 1, 1, 0.55)
+                        font.pixelSize: 11
+                    }
+                }
             }
         }
 
@@ -1060,6 +1230,34 @@ Scope {
                         SSwitch { checked: root.optLow; onToggled: v => root.optLow = v }
                     }
                 }
+                SLabel { header: true; text: "MacNux Features" }
+                SCard {
+                    SRow {
+                        title: "Stage Manager (Native C++ Plugin)"
+                        subtitle: "Compiles & enables libmacnux_stage.so for 3D workspace grouping"
+                        SSwitch { checked: root.optStageManager; onToggled: v => root.optStageManager = v }
+                    }
+                    SRow {
+                        title: "Apple Intelligence & Siri"
+                        subtitle: "Sets up clean Siri & Gemini configuration defaults"
+                        SSwitch { checked: root.optAi; onToggled: v => root.optAi = v }
+                    }
+                    SRow {
+                        title: "Siri Activation"
+                        subtitle: "How you summon Siri after setup"
+                        SSegmented {
+                            enabled: root.optAi
+                            model: ["Voice", "Type", "Manual"]
+                            current: root.optSiriMode === "voice" ? 0 : (root.optSiriMode === "manual" ? 2 : 1)
+                            onPicked: i => root.optSiriMode = (i === 0 ? "voice" : (i === 2 ? "manual" : "type"))
+                        }
+                    }
+                    SRow {
+                        title: "Clean customizable setup"
+                        subtitle: "Start with clean defaults and no personal data so you can customize everything"
+                        SSwitch { checked: root.optFreshDefaults; onToggled: v => root.optFreshDefaults = v }
+                    }
+                }
                 SLabel { text: "Installing stops conflicting bars and notification daemons (waybar, dunst, mako…). Your settings are never touched." }
 
                 Row {
@@ -1068,9 +1266,17 @@ Scope {
                         main: true
                         text: root.busy && root.runKind === "install" ? "Installing…" : (root.shortInst !== "" ? "Reinstall MacShell" : "Install MacShell")
                         enabled: !root.busy
-                        onClicked: { root.loginAfter = root.optLogin && root.optLock; root.runMain("install", root.sh(root.installArgs())); }
+                        onClicked: { root.installSucceeded = false; root.loginAfter = root.optLogin && root.optLock; root.runMain("install", root.sh(root.installArgs())); }
                     }
                     T { anchors.verticalCenter: parent.verticalCenter; text: root.notice; color: root.pal.text2; font.pixelSize: 12 }
+                }
+                SCard {
+                    visible: root.installSucceeded
+                    SRow {
+                        title: "Do you want to install optional apps?"
+                        subtitle: "Install iPhone Mirroring or NuxCode IDE to complete your setup"
+                        SButton { main: true; text: "Choose Apps…"; onClicked: win.go(2) }
+                    }
                 }
                 ProgressBar { running: root.busy && root.runKind === "install" }
                 LogCard { viewHeight: 220 }
@@ -1292,6 +1498,51 @@ Scope {
                 ProgressBar { running: root.busy && root.runKind === "uninstall" }
                 T { visible: root.notice !== "" && root.runKind === "uninstall"; leftPadding: 4; text: root.notice; color: root.pal.text2; font.pixelSize: 12 }
                 LogCard { viewHeight: 240 }
+            }
+        }
+
+        // ── Optional Apps ──
+        Component {
+            id: paneApps
+            Column {
+                spacing: 10
+                SLabel { header: true; text: "Do you want to install apps?" }
+                SCard {
+                    SRow {
+                        title: "iPhone Mirroring"
+                        subtitle: "Wireless AirPlay screen mirroring & USB control for iPhone"
+                        Row {
+                            spacing: 10
+                            SButton {
+                                text: "Install…"
+                                onClicked: root.openTerminal("bash " + root.q(root.script) + " --install-app iphone-mirror")
+                            }
+                            SSwitch { checked: root.optAppIphoneMirror; onToggled: v => root.optAppIphoneMirror = v }
+                        }
+                    }
+                    SRow {
+                        title: "NuxCode"
+                        subtitle: "Liquid Glass Multi-Language & iOS Simulator IDE (Rust + Slint)"
+                        Row {
+                            spacing: 10
+                            SButton {
+                                text: "Install…"
+                                onClicked: root.openTerminal("bash " + root.q(root.script) + " --install-app nuxcode")
+                            }
+                            SSwitch { checked: root.optAppNuxcode; onToggled: v => root.optAppNuxcode = v }
+                        }
+                    }
+                }
+                SLabel { text: "Optional apps are cloned and installed in a terminal window so you can review build output or enter your password if needed." }
+                Row {
+                    spacing: 12
+                    SButton {
+                        main: true
+                        text: "Install Selected Apps"
+                        enabled: root.optAppIphoneMirror || root.optAppNuxcode
+                        onClicked: root.installSelectedApps()
+                    }
+                }
             }
         }
 

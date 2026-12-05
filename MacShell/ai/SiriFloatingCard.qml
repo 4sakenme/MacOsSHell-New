@@ -76,7 +76,7 @@ Scope {
 
         queryProc.command = [
             "python3",
-            "/home/kuro/.config/quickshell/MacShell/scripts/siri_daemon.py",
+            Quickshell.env("HOME") + "/.config/quickshell/MacShell/scripts/siri_daemon.py",
             "--query", cleanPrompt
         ];
         queryProc.running = true;

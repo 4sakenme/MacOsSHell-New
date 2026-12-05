@@ -1,4 +1,4 @@
-#!/usr/bin/env -S /home/kuro/.config/quickshell/MacShell/venv/bin/python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 Siri Edge Glow & Voice AI Assistant Daemon for MacShell (Quickshell)
@@ -703,7 +703,7 @@ def speak(text: str):
         played = False
 
         # 1. High Quality Edge Neural TTS (Pristine audio, no buzzing / no distortion)
-        edge_bin = "/home/kuro/.config/quickshell/MacShell/venv/bin/edge-tts"
+        edge_bin = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "venv", "bin", "edge-tts")
         if not os.path.exists(edge_bin):
             edge_bin = shutil.which("edge-tts")
 

@@ -127,8 +127,8 @@ Column {
             ? "Xin chào, tôi là trợ lý ảo Siri trên máy Mac của bạn."
             : "Hello, I am Siri, your desktop voice assistant.";
         testVoiceProc.command = [
-            "/home/kuro/.config/quickshell/MacShell/venv/bin/python",
-            "/home/kuro/.config/quickshell/MacShell/scripts/siri_daemon.py",
+            Quickshell.env("HOME") + "/.config/quickshell/MacShell/venv/bin/python",
+            Quickshell.env("HOME") + "/.config/quickshell/MacShell/scripts/siri_daemon.py",
             "--test-tts",
             sampleText
         ];
@@ -160,8 +160,8 @@ Column {
         testApiProc.statusMsg = I18n.tr("Testing connection...");
         testApiProc.testing = true;
         testApiProc.command = [
-            "/home/kuro/.config/quickshell/MacShell/venv/bin/python",
-            "/home/kuro/.config/quickshell/MacShell/scripts/siri_daemon.py",
+            Quickshell.env("HOME") + "/.config/quickshell/MacShell/venv/bin/python",
+            Quickshell.env("HOME") + "/.config/quickshell/MacShell/scripts/siri_daemon.py",
             "--test-api"
         ];
         testApiProc.running = true;

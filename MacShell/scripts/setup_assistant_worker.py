@@ -24,7 +24,7 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 
-HOME = Path(os.environ.get("HOME", "/home/kuro"))
+HOME = Path.home()
 CONFIG_DIR = HOME / ".config" / "macshell"
 SOUNDS_DIR = HOME / ".local" / "share" / "sounds" / "macshell"
 FONTS_DIR = HOME / ".local" / "share" / "fonts"
