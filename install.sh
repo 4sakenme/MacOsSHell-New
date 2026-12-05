@@ -390,6 +390,13 @@ OPTIONAL=(
     "kitty:kitty:the default terminal"
     "hypridle:hypridle:lock on idle (optional)"
     "wtype:wtype:menu bar keyboard shortcuts in browsers and apps"
+    "git:git:cloning plugins, updates and optional apps"
+    "g++:base-devel:compiling native C++ Stage Manager and Genie plugins"
+    "cmake:cmake:building hyprglass (Genie animation) plugin"
+    "meson:meson:building Hyprland C++ plugins"
+    "nautilus:nautilus:macOS-style Files manager"
+    "mpv:mpv:Siri neural voice playback"
+    "espeak-ng:espeak-ng:offline speech fallback for Siri"
 )
 # libraries / fonts / packages without a command to test: arch-package:what-for   (a|b = first one the repositories have)
 LIBS=(
@@ -406,6 +413,8 @@ LIBS=(
     "mesa:OpenGL drivers (Qt Quick draws with OpenGL; needed on every GPU)"
     "xdg-desktop-portal-hyprland:screen sharing and screenshots through portals"
     "polkit:privilege prompts"
+    "portaudio:microphone audio capture for Siri"
+    "cpio:Hyprland plugin build tool"
 )
 LIBS_LOCK=(
     "hyprlock:the PAM stack MacLock checks passwords with (/etc/pam.d/hyprlock)"
@@ -441,14 +450,14 @@ pkg_for() {
                 qt6-wayland) echo qt6-qtwayland ;; qt6-svg) echo qt6-qtsvg ;; networkmanager) echo NetworkManager ;;
                 bluez-utils) echo bluez ;; "inter-font|ttf-inter") echo rsms-inter-fonts ;;
                 noto-fonts) echo google-noto-sans-fonts ;; noto-fonts-emoji) echo "google-noto-color-emoji-fonts|google-noto-emoji-fonts" ;;
-                imagemagick) echo ImageMagick ;; python) echo python3 ;; awww|mpvpaper|cliphist) echo "$p" ;; *) printf '%s' "${p%%|*}" ;;
+                imagemagick) echo ImageMagick ;; python) echo python3 ;; base-devel) echo gcc-c++ ;; portaudio) echo portaudio ;; awww|mpvpaper|cliphist) echo "$p" ;; *) printf '%s' "${p%%|*}" ;;
              esac ;;
         apt) case "$p" in
                 pipewire) echo pipewire-bin ;; pipewire-pulse) echo pipewire-pulse ;; qt6-shadertools) echo qt6-shader-baker ;;
                 "qt6-multimedia-ffmpeg|qt6-multimedia") echo qml6-module-qtmultimedia ;;
                 networkmanager) echo network-manager ;; bluez-utils) echo bluez ;; libnotify) echo libnotify-bin ;;
                 "inter-font|ttf-inter") echo fonts-inter ;; noto-fonts) echo fonts-noto-core ;;
-                noto-fonts-emoji) echo fonts-noto-color-emoji ;; python) echo python3 ;; qt6-declarative|qt6-wayland|qt6-svg) echo "" ;;
+                noto-fonts-emoji) echo fonts-noto-color-emoji ;; python) echo python3 ;; base-devel) echo build-essential ;; portaudio) echo libportaudio2 ;; qt6-declarative|qt6-wayland|qt6-svg) echo "" ;;
                 *) printf '%s' "${p%%|*}" ;;
              esac ;;
     esac
@@ -1053,6 +1062,11 @@ run_doctor() {
     # install
     if [ -f "$DEST/shell.qml" ]; then d_ok "MacShell is installed ($DEST, $(state_get installed | cut -c1-12))"; else d_bad "MacShell is not installed in $DEST: run  bash install.sh"; fi
     [ -f "$LOCK_DEST/shell.qml" ] && d_ok "MacLock is installed" || say "  ${D}- MacLock is not installed${N}"
+    { [ -f "$HYPR_DIR/plugins/libmacnux_stage.so" ] || [ -f "$HOME/.local/lib/libmacnux_stage.so" ]; } && d_ok "Stage Manager C++ plugin (libmacnux_stage.so) is installed" || d_bad "Stage Manager C++ plugin is missing: run  bash install.sh --stage-manager"
+    { [ -f "$HYPR_DIR/plugins/hyprglass.so" ] || [ -f "$HOME/.local/lib/hyprglass.so" ]; } && d_ok "Genie plugin (hyprglass.so) is installed" || say "  ${D}- Genie plugin (hyprglass.so) not found (fallback active)${N}"
+    [ -x "$LINK_DIR/macshell-genie" ] && d_ok "Genie helper: $LINK_DIR/macshell-genie" || d_bad "Genie helper missing: $LINK_DIR/macshell-genie"
+    { [ -f "$HYPR_DIR/macshell-keybinds.lua" ] && [ -f "$CONFIG_HOME/macshell/keybinds.json" ]; } && d_ok "customizable keybinds: $HYPR_DIR/macshell-keybinds.lua" || d_bad "keybinds not initialized: run  python3 $DEST/scripts/keybinds_manager.py init"
+    [ -x "$DEST/venv/bin/python" ] && d_ok "Siri Python venv: $DEST/venv" || say "  ${D}- Siri Python venv not created yet (run without --no-deps to install AI packages)${N}"
     if [ -f "$GREETER_SYS/shell.qml" ]; then
         if systemctl is-enabled --quiet greetd.service 2>/dev/null; then d_ok "login screen: installed and greetd is enabled"; else d_bad "login screen: installed, but greetd is not enabled (run  macshell-install --login-screen  again)"; fi
         [ -f "$GREETER_VAR/users/$(id -un)/profile.json" ] && d_ok "login screen: your wallpaper and picture are synced" || d_bad "login screen: nothing is synced for you yet (run  macshell-install --login-sync)"
@@ -2120,7 +2134,7 @@ install_macnux_features() {
         for cand in "$SRC_ROOT/hypr-macshell/hyprglass.so" "$HYPR_DIR/plugins/hyprglass.so" "$HOME/.local/lib/hyprglass.so"; do
             if [ -f "$cand" ]; then hg_src="$cand"; break; fi
         done
-        if [ -z "$hg_src" ] && [ "$LOCAL_ONLY" != 1 ] && have git && have make; then
+        if [ -z "$hg_src" ] && [ "$SKIP_DEPS" != 1 ] && have git && have make; then
             step "Building Genie animation plugin (hyprglass.so)"
             mkdir -p "$STATE_DIR/build"
             local hg_dir="$STATE_DIR/build/hyprglass"
@@ -2168,6 +2182,23 @@ JSON
 }
 JSON
             ok "Siri defaults ($SIRI_MODE) -> $CONFIG_HOME/macshell/siri_settings.json"
+        fi
+        if have python3 && [ ! -x "$DEST/venv/bin/python" ]; then
+            step "Creating Siri Python virtual environment ($DEST/venv)"
+            if python3 -m venv "$DEST/venv" >/dev/null 2>&1; then
+                ok "Siri venv created -> $DEST/venv"
+            else
+                warn "could not create Python venv in $DEST/venv"
+            fi
+        fi
+        if [ "$SKIP_DEPS" != 1 ] && [ -x "$DEST/venv/bin/pip" ]; then
+            step "Installing Siri AI & voice packages into $DEST/venv"
+            if "$DEST/venv/bin/pip" install --quiet --disable-pip-version-check \
+                google-genai edge-tts SpeechRecognition sounddevice numpy audioop-lts >/dev/null 2>&1; then
+                ok "Siri AI & voice packages installed"
+            else
+                warn "could not install Siri pip packages (offline or missing compiler); Siri UI still works"
+            fi
         fi
     fi
 

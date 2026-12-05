@@ -174,7 +174,9 @@ Scope {
         { name: "System controls", about: "Sound, brightness, Bluetooth, Wi-Fi, Internet Sharing, power, the lock screen and Night Shift",
           pkgs: ["pipewire", "wireplumber", "pipewire-pulse", "brightnessctl", "bluez-utils", "util-linux", "networkmanager", "iw", "power-profiles-daemon", "hypridle", "hyprlock", "hyprsunset", "libnotify", "zenity", "polkit"] },
         { name: "Look and apps", about: "Fonts, emoji, icons, the terminal and About This Linux",
-          pkgs: ["inter-font", "noto-fonts", "noto-fonts-emoji", "papirus-icon-theme", "kitty", "fastfetch"] }
+          pkgs: ["inter-font", "noto-fonts", "noto-fonts-emoji", "papirus-icon-theme", "kitty", "fastfetch"] },
+        { name: "Plugins & AI", about: "Native C++ Stage Manager & Genie compilers, Files, Siri audio and voice playback",
+          pkgs: ["git", "base-devel", "cmake", "meson", "cpio", "mpv", "espeak-ng", "portaudio", "nautilus"] }
     ]
     function stateOf(p) {
         if (!plan) return "";
