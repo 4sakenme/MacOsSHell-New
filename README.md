@@ -11,7 +11,8 @@
 
 <br/>
 
-![MacShell Desktop Hero](docs/media/hero-desktop.png)
+![MacShell Desktop Hero](<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/84c5ce5e-0102-4726-b16a-36c7066a3452" />
+)
 
 </div>
 
